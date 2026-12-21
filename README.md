@@ -145,6 +145,8 @@ and smoke-test the resulting `.exe` before distributing it.
 - SHA-256 is used exclusively for integrity comparisons (no MD5/SHA-1).
 - The application is detection-only: it never automatically deletes,
   quarantines, modifies, or restores files.
+- A folder that cannot be read is reported as an error, along with the
+  baselined files inside it -- never as deleted files.
 - The application requires no network connectivity and performs no
   telemetry.
 - The baseline is the trust reference: if an attacker can modify both the

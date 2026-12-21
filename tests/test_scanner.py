@@ -254,3 +254,31 @@ def test_run_scan_missing_directory_raises(tmp_path):
 
     with pytest.raises(NotADirectoryError):
         run_scan(stale_baseline)
+
+
+def test_files_in_unlistable_folder_are_errors_not_deleted(tmp_path, monkeypatch):
+    """A folder we lose access to tells us nothing about its files."""
+    locked = tmp_path / "locked"
+    (locked / "sub").mkdir(parents=True)
+    (locked / "sub" / "a.txt").write_text("a")
+    (tmp_path / "locked-other.txt").write_text("b")
+    (tmp_path / "removed.txt").write_text("c")
+    baseline, _ = create_baseline(tmp_path)
+    (tmp_path / "removed.txt").unlink()
+
+    real_scandir = os.scandir
+
+    def fake_scandir(path):
+        if os.fspath(path) == str(locked):
+            raise PermissionError(13, "denied", str(locked))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", fake_scandir)
+    statuses = {result.path: result.status for result in run_scan(baseline)}
+
+    assert statuses == {
+        "locked": ScanStatus.ERROR,
+        "locked/sub/a.txt": ScanStatus.ERROR,
+        "locked-other.txt": ScanStatus.UNCHANGED,
+        "removed.txt": ScanStatus.DELETED,
+    }

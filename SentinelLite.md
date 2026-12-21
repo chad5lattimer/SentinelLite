@@ -357,6 +357,8 @@ Document the chosen behavior.
 8.3 Permission Errors
 Permission errors must not terminate the entire scan.
 
+Implementation note (2026-12-21): a subfolder that cannot be listed is reported as ERROR, and so are its baselined files (previously they were wrongly reported as DELETED). If the monitored folder itself cannot be listed, the scan or baseline fails with an error message. The "Baseline Created" dialog states how many files or folders could not be read.
+
 9. Baseline Creation
 When the user selects:
 
@@ -1009,6 +1011,9 @@ Scan history UI
 User-friendly error dialogs
 Improved logging
 Optional Windows scheduled scanning
+
+Open item (2026-12-21): Scan history UI is NOT built. It was deferred during Run 6; scans are stored in SQLite, but the GUI shows only the latest scan's time, with no way to browse or reopen past scans.
+
 Priority order:
 
 1. Reporting

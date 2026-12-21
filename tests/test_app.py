@@ -67,19 +67,59 @@ def test_main_configures_logging_builds_window_and_runs_mainloop(monkeypatch, tm
     assert windows_created[0].mainloop_called
 
 
-def test_main_logs_and_reraises_when_window_creation_fails(monkeypatch, tmp_path, caplog):
+def test_main_shows_friendly_error_when_window_creation_fails(monkeypatch, tmp_path, caplog):
     monkeypatch.setattr(app, "configure_logging", lambda: tmp_path / "sentinellite.log")
 
     def failing_main_window():
         raise RuntimeError("no display available")
 
     monkeypatch.setattr(app, "MainWindow", failing_main_window)
+    shown = []
+    monkeypatch.setattr(app.dialogs, "show_startup_error", lambda title, message: shown.append(message))
 
     with caplog.at_level("ERROR"):
-        with pytest.raises(RuntimeError, match="no display available"):
-            app.main()
+        assert app.main([]) == 1
 
     assert "Failed to create the main window." in caplog.text
+    assert "unexpected error" in shown[0]
+    assert "no display available" not in shown[0]
+
+
+def test_main_explains_a_damaged_database(monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "configure_logging", lambda: tmp_path / "log")
+    database = tmp_path / "sentinellite.db"
+    database.write_bytes(b"not a database " * 100)
+    real_window = app.MainWindow
+    monkeypatch.setattr(app, "MainWindow", lambda: real_window(db_path=database))
+    shown = []
+    monkeypatch.setattr(app.dialogs, "show_startup_error", lambda title, message: shown.append(message))
+
+    assert app.main([]) == 1
+    assert "damaged" in shown[0]
+    assert database.read_bytes().startswith(b"not a database")
+
+
+def test_main_survives_startup_dialog_failure(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(app, "configure_logging", lambda: tmp_path / "log")
+
+    def fail(*_args):
+        raise RuntimeError("no display")
+
+    monkeypatch.setattr(app, "MainWindow", fail)
+    monkeypatch.setattr(app.dialogs, "show_startup_error", fail)
+    assert app.main([]) == 1
+    assert "Failed to show the startup error dialog." in caplog.text
+
+
+def test_headless_scan_returns_error_code_when_database_is_unusable(monkeypatch, caplog):
+    from core import scheduler
+
+    def fail(*_args):
+        raise app.DatabaseCorruptedError("file is not a database")
+
+    monkeypatch.setattr(scheduler, "run_scheduled_scan", fail)
+    assert app.run_headless_scheduled_scan() == 1
+    assert "Scheduled scan could not run." in caplog.text
 
 
 def test_main_logs_shutdown_even_if_mainloop_raises(monkeypatch, tmp_path, caplog):

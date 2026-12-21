@@ -102,9 +102,33 @@ def test_scan_directory_continues_after_unlistable_directory(tmp_path, monkeypat
     with caplog.at_level("WARNING"):
         records, errors = scan_directory(tmp_path)
 
-    assert errors == []
+    assert [(error.path, error.is_directory) for error in errors] == [("Blocked", True)]
     assert {record.path for record in records} == {"readable.txt"}
     assert any("Cannot list directory" in message for message in caplog.messages)
+
+
+def _deny_listing(monkeypatch, denied, error_type=PermissionError):
+    real_scandir = os.scandir
+
+    def fake_scandir(path):
+        if os.fspath(path) == str(denied):
+            raise error_type(13, "denied", str(denied))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", fake_scandir)
+
+
+def test_scan_directory_raises_when_root_cannot_be_listed(tmp_path, monkeypatch):
+    """An unreadable root must not look like an empty folder."""
+    _deny_listing(monkeypatch, tmp_path)
+    with pytest.raises(PermissionError):
+        scan_directory(tmp_path)
+
+
+def test_scan_directory_ignores_folder_removed_mid_scan(tmp_path, monkeypatch):
+    _write(tmp_path / "gone" / "a.txt", b"a")
+    _deny_listing(monkeypatch, tmp_path / "gone", FileNotFoundError)
+    assert scan_directory(tmp_path) == ([], [])
 
 
 def test_scan_directory_records_error_for_unreadable_file(tmp_path, monkeypatch):

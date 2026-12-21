@@ -10,7 +10,9 @@ import logging
 import sys
 
 from config import APP_NAME, APP_VERSION, PATHS, configure_logging
+from gui import dialogs
 from gui.main_window import MainWindow
+from storage.database import DatabaseCorruptedError
 
 logger = logging.getLogger(__name__)
 
@@ -18,11 +20,17 @@ logger = logging.getLogger(__name__)
 def run_headless_scheduled_scan() -> int:
     """Run the Task Scheduler job (``--scheduled-scan``) without a GUI.
 
-    Returns 0 when every baselined folder scanned cleanly, 1 if any failed.
+    Returns 0 when every baselined folder scanned cleanly, 1 if any failed
+    or the database could not be opened.
     """
     from core.scheduler import run_scheduled_scan
 
-    outcomes = run_scheduled_scan(PATHS.database_path, PATHS.exports_dir)
+    try:
+        outcomes = run_scheduled_scan(PATHS.database_path, PATHS.exports_dir)
+    except Exception:
+        # Unattended: a windowed build would otherwise block on a traceback box.
+        logger.exception("Scheduled scan could not run.")
+        return 1
     for outcome in outcomes:
         if outcome.error:
             logger.error("Scheduled scan failed for %s: %s", outcome.root_directory, outcome.error)
@@ -31,13 +39,34 @@ def run_headless_scheduled_scan() -> int:
     return 1 if any(outcome.error for outcome in outcomes) else 0
 
 
+def _report_startup_failure(error: Exception) -> None:
+    """Tell the user, without a traceback, why the app could not start (sections 18, 24)."""
+    if isinstance(error, DatabaseCorruptedError):
+        message = (
+            "The SentinelLite database is damaged and cannot be read:\n\n"
+            f"{PATHS.database_path}\n\n"
+            "Restore it from a backup, or move it elsewhere to start fresh. "
+            "Starting fresh means creating your baselines again."
+        )
+    else:
+        message = (
+            "The application encountered an unexpected error.\n\n"
+            f"Check the application log for details:\n\n{PATHS.log_file}"
+        )
+    try:
+        dialogs.show_startup_error(f"{APP_NAME} Could Not Start", message)
+    except Exception:
+        logger.exception("Failed to show the startup error dialog.")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Configure logging, build the main window, and run the GUI event loop.
 
     With ``--scheduled-scan`` (used by Windows Task Scheduler, PROJECT_SPEC.md
     section 20) a headless scan runs instead and no window is opened.
 
-    Returns a process exit code (0 on a normal, clean shutdown).
+    Returns a process exit code (0 on a normal, clean shutdown; 1 if the
+    application could not start).
     """
     args = sys.argv[1:] if argv is None else argv
     log_file = configure_logging()
@@ -49,9 +78,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         window = MainWindow()
-    except Exception:
+    except Exception as error:
         logger.exception("Failed to create the main window.")
-        raise
+        _report_startup_failure(error)
+        return 1
 
     try:
         window.mainloop()

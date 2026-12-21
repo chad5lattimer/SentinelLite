@@ -40,17 +40,24 @@ logger = logging.getLogger(__name__)
 ProgressCallback = Callable[[int, str], None]
 
 
-def _iter_file_paths(root: Path) -> Iterator[Path]:
+def _iter_file_paths(root: Path, errors: list[FileError]) -> Iterator[Path]:
     """Yield every regular file under ``root``, recursively.
 
     Symbolic links (to files or directories) are not followed -- see the
-    module-level "Design decision" note above. Directories that cannot be
-    listed (permission denied) are skipped with a logged warning rather
-    than aborting enumeration.
+    module-level "Design decision" note above. A subdirectory that cannot
+    be listed (e.g. permission denied) is logged and appended to ``errors``
+    rather than aborting enumeration. If ``root`` itself cannot be listed
+    the error is raised: there is no meaningful partial result.
     """
 
     def _on_walk_error(error: OSError) -> None:
         logger.warning("Cannot list directory %s: %s", error.filename, error)
+        if error.filename is None or Path(error.filename) == root:
+            raise error
+        if isinstance(error, FileNotFoundError):
+            return  # removed mid-scan: its files really are gone
+        relative_path = Path(error.filename).relative_to(root).as_posix()
+        errors.append(FileError(path=relative_path, message=str(error), is_directory=True))
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=_on_walk_error, followlinks=False):
         current_dir = Path(dirpath)
@@ -89,14 +96,16 @@ def scan_directory(
               successfully hashed, with ``path`` relative to ``root``
               using forward slashes.
             - ``errors``: a ``FileError`` for every file that could not be
-              read (e.g. permission denied, removed mid-scan), in the same
-              relative-path form. These do not stop the scan.
+              read (e.g. permission denied, removed mid-scan) and every
+              subdirectory that could not be listed (``is_directory``), in
+              the same relative-path form. These do not stop the scan.
 
     Raises:
         NotADirectoryError: If ``root`` does not exist or is not a
             directory. This is a caller-configuration error, distinct from
             a per-file read failure, so it is not swallowed into
             ``errors``.
+        OSError: If ``root`` exists but cannot be listed.
     """
     root = Path(root)
     if not root.is_dir():
@@ -108,7 +117,7 @@ def scan_directory(
 
     hash_kwargs = {} if chunk_size is None else {"chunk_size": chunk_size}
 
-    for file_path in _iter_file_paths(root):
+    for file_path in _iter_file_paths(root, errors):
         relative_path = file_path.relative_to(root).as_posix()
         try:
             stat_result = file_path.stat()

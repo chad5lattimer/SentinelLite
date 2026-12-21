@@ -17,6 +17,7 @@ Covers:
 
 from __future__ import annotations
 
+import tkinter as tk
 from tkinter import filedialog, messagebox
 
 #: File-dialog filters for each supported export format (section 15).
@@ -80,6 +81,16 @@ def confirm_replace_baseline(parent) -> bool:
 def show_error(parent, title: str, message: str) -> None:
     """Display a user-friendly error dialog (PROJECT_SPEC.md section 18)."""
     messagebox.showerror(parent=parent, title=title, message=message)
+
+
+def show_startup_error(title: str, message: str) -> None:
+    """Display an error when the main window could not be created."""
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        show_error(root, title, message)
+    finally:
+        root.destroy()
 
 
 def show_info(parent, title: str, message: str) -> None:

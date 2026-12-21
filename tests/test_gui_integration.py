@@ -535,6 +535,9 @@ def test_baseline_created_with_unreadable_files_logs_a_warning(tmp_path, gui_win
         main_window, "create_baseline", lambda *a, **k: (fake_baseline, fake_errors)
     )
 
+    shown = []
+    monkeypatch.setattr(main_window.dialogs, "show_info", lambda _parent, _title, message: shown.append(message))
+
     window = gui_window
     window._set_directory(monitored)
     with caplog.at_level(logging.WARNING):
@@ -543,6 +546,7 @@ def test_baseline_created_with_unreadable_files_logs_a_warning(tmp_path, gui_win
 
     assert window._baseline is not None
     assert any("unreadable file" in record.message for record in caplog.records)
+    assert "1 file(s) or folder(s) could not be read" in shown[0]
 
 
 def test_scan_completed_with_errors_shows_errors_status(tmp_path, gui_window, monkeypatch):
@@ -702,3 +706,34 @@ def test_scheduled_scans_button_opens_dialog(gui_window):
         assert dialog.time_var.get() == "02:00 AM"
     finally:
         dialog.destroy()
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="time.tzset is POSIX-only.")
+def test_format_display_time_converts_utc_to_local_time(monkeypatch):
+    pytest.importorskip("tkinter")
+    from gui.main_window import _format_display_time
+
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", "EST5EDT,M3.2.0,M11.1.0")
+        time.tzset()
+        formatted = _format_display_time("2026-08-26T04:31:00+00:00")
+    time.tzset()
+    assert formatted == "Aug 26, 2026 12:31 AM"
+
+
+def test_reselecting_a_folder_shows_its_last_saved_scan(tmp_path, gui_window):
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "a.txt").write_text("a")
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+    window._on_scan_now()
+    _pump_until(window, lambda: not window._scan_in_progress)
+    after_scan = window.last_scan_label.cget("text")
+
+    window._set_directory(monitored)
+
+    assert after_scan != "Last scan: never"
+    assert window.last_scan_label.cget("text") == after_scan

@@ -28,7 +28,7 @@ import logging
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 from core.baseline import Baseline
@@ -112,9 +112,10 @@ def compare_to_baseline(
     Args:
         baseline: The trust reference to compare against.
         current_records: Files successfully hashed during the current scan.
-        current_errors: Files that could not be read during the current
-            scan (section 7.3). These become ERROR results rather than
-            being mistaken for DELETED files.
+        current_errors: Files that could not be read, and folders that
+            could not be listed, during the current scan (section 7.3).
+            These -- and any baseline files beneath such a folder -- become
+            ERROR results rather than being mistaken for DELETED files.
 
     Returns:
         One ``ScanResult`` per path known to either the baseline or the
@@ -122,7 +123,16 @@ def compare_to_baseline(
     """
     baseline_by_path = {record.path: record for record in baseline.files}
     current_by_path = {record.path: record for record in current_records}
+    current_errors = list(current_errors)
     error_messages = {error.path: error.message for error in current_errors}
+
+    unlisted_folders = {error.path: error.message for error in current_errors if error.is_directory}
+    if unlisted_folders:
+        for path in baseline_by_path.keys() - current_by_path.keys() - error_messages.keys():
+            for parent in PurePosixPath(path).parents:
+                if str(parent) in unlisted_folders:
+                    error_messages[path] = f"Folder could not be read: {unlisted_folders[str(parent)]}"
+                    break
 
     all_paths = set(baseline_by_path) | set(current_by_path) | set(error_messages)
 

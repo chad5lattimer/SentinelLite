@@ -36,7 +36,7 @@ from core.baseline import (
     save_baseline,
 )
 from core.models import ScanStatus
-from core.scanner import ScanResult, run_scan, save_scan
+from core.scanner import ScanResult, list_scans, run_scan, save_scan
 from core.scheduler import SETTINGS_FILENAME
 from gui import dialogs
 from gui.results_view import ResultsView
@@ -55,11 +55,13 @@ _PROGRESS_UPDATE_INTERVAL_SECONDS = 0.1
 
 
 def _format_display_time(iso_timestamp: str) -> str:
-    """Render an ISO-8601 timestamp as a friendly string, e.g. "Aug 26, 2026 12:31 AM"."""
+    """Render an ISO-8601 timestamp as friendly local time, e.g. "Aug 26, 2026 12:31 AM"."""
     try:
         parsed = datetime.fromisoformat(iso_timestamp)
     except ValueError:
         return iso_timestamp
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone()  # timestamps are stored in UTC
     return parsed.strftime("%b %d, %Y %I:%M %p")
 
 
@@ -79,6 +81,12 @@ class MainWindow(ctk.CTk):
     """
 
     def __init__(self, db_path: Path | None = None) -> None:
+        # Opened before the Tk window exists, so a damaged database does not
+        # leave a half-built window behind the startup error dialog.
+        PATHS.ensure_directories()
+        resolved_db_path = db_path or PATHS.database_path
+        connection = get_connection(resolved_db_path)
+
         super().__init__()
 
         ctk.set_appearance_mode("system")
@@ -98,9 +106,8 @@ class MainWindow(ctk.CTk):
         self._last_scan_results: list[ScanResult] = []
         self._last_scan_timestamp: str = ""
 
-        PATHS.ensure_directories()
-        self._db_path: Path = db_path or PATHS.database_path
-        self._connection: sqlite3.Connection = get_connection(self._db_path)
+        self._db_path: Path = resolved_db_path
+        self._connection: sqlite3.Connection = connection
 
         self._build_layout()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -308,6 +315,7 @@ class MainWindow(ctk.CTk):
 
         if self._baseline is not None:
             self._show_baseline_ready(self._baseline)
+            self._show_last_saved_scan(self._baseline)
             self.scan_now_button.configure(state="normal")
             self.status_label.configure(text="Baseline Ready")
         else:
@@ -316,6 +324,15 @@ class MainWindow(ctk.CTk):
             )
             self.scan_now_button.configure(state="disabled")
             self.status_label.configure(text="No baseline exists. Create a baseline before scanning.")
+
+    def _show_last_saved_scan(self, baseline: Baseline) -> None:
+        """Show when ``baseline`` was last scanned, including in earlier sessions."""
+        history = list_scans(self._connection, baseline_id=baseline.baseline_id)
+        if history:
+            latest = history[0]
+            self.last_scan_label.configure(
+                text=f"Last scan: {_format_display_time(latest.completed_at or latest.started_at)}"
+            )
 
     def _show_baseline_ready(self, baseline: Baseline) -> None:
         self.baseline_status_label.configure(
@@ -343,18 +360,19 @@ class MainWindow(ctk.CTk):
             on_error=self._on_baseline_error,
         )
 
-    def _create_baseline_worker(self, progress_callback) -> Baseline:
+    def _create_baseline_worker(self, progress_callback) -> tuple[Baseline, int]:
         baseline, errors = create_baseline(self._directory, progress_callback=progress_callback)
         if errors:
             logger.warning(
-                "Baseline for %s excludes %d unreadable file(s).", self._directory, len(errors)
+                "Baseline for %s excludes %d unreadable file(s) or folder(s).", self._directory, len(errors)
             )
         # Runs on a background thread -- open a connection scoped to this
         # call rather than sharing self._connection (see class docstring).
         with connect_db(self._db_path) as worker_connection:
-            return save_baseline(worker_connection, baseline)
+            return save_baseline(worker_connection, baseline), len(errors)
 
-    def _on_baseline_created(self, baseline: Baseline) -> None:
+    def _on_baseline_created(self, outcome: tuple[Baseline, int]) -> None:
+        baseline, unreadable_count = outcome
         self._baseline = baseline
         self._show_baseline_ready(baseline)
         self.scan_now_button.configure(state="normal")
@@ -362,6 +380,12 @@ class MainWindow(ctk.CTk):
         self._clear_last_scan()
         self.last_scan_label.configure(text="Last scan: never")
         self.status_label.configure(text="Baseline Ready")
+        unreadable_note = (
+            f"\n\n⚠ {unreadable_count:,} file(s) or folder(s) could not be read and are "
+            "not covered by this baseline. Check the application log for details."
+            if unreadable_count
+            else ""
+        )
         dialogs.show_info(
             self,
             "Baseline Created",
@@ -369,7 +393,7 @@ class MainWindow(ctk.CTk):
                 f"Directory:\n{baseline.root_directory}\n\n"
                 f"Files:\n{baseline.file_count:,}\n\n"
                 f"Created:\n{_format_display_time(baseline.created_at)}\n\n"
-                "Status:\n✓ Baseline Ready"
+                f"Status:\n✓ Baseline Ready{unreadable_note}"
             ),
         )
 

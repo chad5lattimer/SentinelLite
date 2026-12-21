@@ -53,7 +53,12 @@ class FileError:
     Recorded separately from FileRecord so a single unreadable file cannot
     prevent the rest of the scan from proceeding (PROJECT_SPEC.md
     section 7.3 / section 8.3).
+
+    ``is_directory`` marks a folder that could not be listed: nothing is
+    known about the files beneath it, so they must not be reported as
+    deleted.
     """
 
     path: str
     message: str
+    is_directory: bool = False
