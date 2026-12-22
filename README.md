@@ -150,6 +150,10 @@ and smoke-test the resulting `.exe` before distributing it.
 - A folder that cannot be read is reported as an error, along with the
   baselined files inside it -- never as deleted files. Select a file marked
   ERROR in the results table to see why it could not be read.
+- Symbolic links and Windows folder junctions are not followed, so nothing
+  outside the monitored folder is included. A baseline made by an earlier
+  version may contain files reached through a junction; those are reported
+  as deleted until you create a new baseline.
 - The application requires no network connectivity and performs no
   telemetry.
 - The baseline is the trust reference: if an attacker can modify both the

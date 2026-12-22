@@ -15,6 +15,10 @@ Design decision -- symbolic links (PROJECT_SPEC.md section 8.2):
     pull files from outside the monitored root into the baseline, which
     would be surprising for an integrity-monitoring tool. Symlinked files
     are skipped for the same "stay inside the monitored root" reasoning.
+    Windows folder junctions are treated the same way. Python does not count
+    them as symbolic links, yet they redirect to another folder just the
+    same; a user's Documents folder normally contains several ("My Music",
+    "My Pictures", ...) that no one is allowed to open.
     This is documented rather than "explicitly determined to be safe", so
     per the spec the conservative default (do not follow) applies.
 
@@ -39,11 +43,24 @@ logger = logging.getLogger(__name__)
 #: (files_processed_so_far, current_relative_path) -> None.
 ProgressCallback = Callable[[int, str], None]
 
+#: Recorded for a file whose name is not valid Unicode (see ``scan_directory``).
+UNSUPPORTED_NAME_MESSAGE = "Its name contains characters that SentinelLite cannot save, so it was not checked."
+
+
+def _is_link(path: Path) -> bool:
+    """Return True for a symbolic link or a Windows folder junction."""
+    return path.is_symlink() or path.is_junction()
+
+
+def _storable(relative_path: str) -> str:
+    """Return ``relative_path`` with any characters UTF-8 cannot encode escaped."""
+    return relative_path.encode("utf-8", "backslashreplace").decode("utf-8")
+
 
 def _iter_file_paths(root: Path, errors: list[FileError]) -> Iterator[Path]:
     """Yield every regular file under ``root``, recursively.
 
-    Symbolic links (to files or directories) are not followed -- see the
+    Symbolic links and Windows junctions are not followed -- see the
     module-level "Design decision" note above. A subdirectory that cannot
     be listed (e.g. permission denied) is logged and appended to ``errors``
     rather than aborting enumeration. If ``root`` itself cannot be listed
@@ -56,19 +73,23 @@ def _iter_file_paths(root: Path, errors: list[FileError]) -> Iterator[Path]:
             raise error
         if isinstance(error, FileNotFoundError):
             return  # removed mid-scan: its files really are gone
-        relative_path = Path(error.filename).relative_to(root).as_posix()
+        relative_path = _storable(Path(error.filename).relative_to(root).as_posix())
         errors.append(FileError(path=relative_path, message=str(error), is_directory=True))
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=_on_walk_error, followlinks=False):
         current_dir = Path(dirpath)
 
-        # Do not descend into symlinked subdirectories.
-        dirnames[:] = [d for d in dirnames if not (current_dir / d).is_symlink()]
+        # Do not descend into linked subdirectories. os.walk skips symlinks
+        # by itself, but would follow junctions.
+        linked = {name for name in dirnames if _is_link(current_dir / name)}
+        for name in sorted(linked):
+            logger.info("Skipping linked folder (not followed): %s", current_dir / name)
+        dirnames[:] = [name for name in dirnames if name not in linked]
 
         for name in filenames:
             file_path = current_dir / name
-            if file_path.is_symlink():
-                logger.info("Skipping symbolic link (not followed): %s", file_path)
+            if _is_link(file_path):
+                logger.info("Skipping link (not followed): %s", file_path)
                 continue
             yield file_path
 
@@ -99,6 +120,9 @@ def scan_directory(
               read (e.g. permission denied, removed mid-scan) and every
               subdirectory that could not be listed (``is_directory``), in
               the same relative-path form. These do not stop the scan.
+              A file whose name is not valid Unicode is also listed, with
+              the name escaped: neither the database nor the exports can
+              hold such a name, and one must not make the whole scan fail.
 
     Raises:
         NotADirectoryError: If ``root`` does not exist or is not a
@@ -118,22 +142,27 @@ def scan_directory(
     hash_kwargs = {} if chunk_size is None else {"chunk_size": chunk_size}
 
     for file_path in _iter_file_paths(root, errors):
-        relative_path = file_path.relative_to(root).as_posix()
-        try:
-            stat_result = file_path.stat()
-            digest = calculate_sha256(file_path, **hash_kwargs)
-        except OSError as error:
-            logger.warning("Could not read file %s: %s", file_path, error)
-            errors.append(FileError(path=relative_path, message=str(error)))
+        original_path = file_path.relative_to(root).as_posix()
+        relative_path = _storable(original_path)
+        if relative_path != original_path:
+            logger.warning("Cannot check file with an unsupported name: %s", relative_path)
+            errors.append(FileError(path=relative_path, message=UNSUPPORTED_NAME_MESSAGE))
         else:
-            records.append(
-                FileRecord(
-                    path=relative_path,
-                    sha256=digest,
-                    size=stat_result.st_size,
-                    modified_time=stat_result.st_mtime,
+            try:
+                stat_result = file_path.stat()
+                digest = calculate_sha256(file_path, **hash_kwargs)
+            except OSError as error:
+                logger.warning("Could not read file %s: %s", file_path, error)
+                errors.append(FileError(path=relative_path, message=str(error)))
+            else:
+                records.append(
+                    FileRecord(
+                        path=relative_path,
+                        sha256=digest,
+                        size=stat_result.st_size,
+                        modified_time=stat_result.st_mtime,
+                    )
                 )
-            )
 
         processed += 1
         if progress_callback is not None:

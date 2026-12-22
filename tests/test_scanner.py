@@ -282,3 +282,27 @@ def test_files_in_unlistable_folder_are_errors_not_deleted(tmp_path, monkeypatch
         "locked-other.txt": ScanStatus.UNCHANGED,
         "removed.txt": ScanStatus.DELETED,
     }
+
+
+def test_file_with_invalid_unicode_name_is_an_error_and_scan_still_saves(tmp_path):
+    """Such a name cannot be stored; it used to make the whole scan fail."""
+    monitored = tmp_path / "monitored"
+    monitored.mkdir()
+    (monitored / "good.txt").write_text("good")
+    try:
+        (monitored / "bad\udcff.txt").write_text("bad")
+    except (OSError, UnicodeError):
+        pytest.skip("This filesystem rejects invalid Unicode names.")
+
+    with connect(tmp_path / "test.db") as connection:
+        baseline, errors = create_baseline(monitored)
+        baseline = save_baseline(connection, baseline)
+        results = run_scan(baseline)
+        scan_id = save_scan(connection, baseline.baseline_id, "2026-12-22T00:00:00+00:00", results)
+        stored = get_scan_results(connection, scan_id)
+
+    assert [error.path for error in errors] == ["bad\\udcff.txt"]
+    assert {result.path: result.status for result in stored} == {
+        "bad\\udcff.txt": ScanStatus.ERROR,
+        "good.txt": ScanStatus.UNCHANGED,
+    }

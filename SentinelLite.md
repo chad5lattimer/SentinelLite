@@ -354,8 +354,12 @@ The MVP should avoid recursively following symbolic links unless explicitly dete
 
 Document the chosen behavior.
 
+Implementation status (2026-12-22 run 4): neither symbolic links nor Windows folder junctions are followed. Junctions were followed until this run, which pulled in files from outside the monitored folder and reported errors for the protected "My Music", "My Pictures" and "My Videos" links that Windows keeps inside Documents. Skipped links are noted in the log.
+
 8.3 Permission Errors
 Permission errors must not terminate the entire scan.
+
+Implementation note (2026-12-22 run 4): a file whose name is not valid Unicode cannot be stored, so it is reported as ERROR with the name escaped. Previously one such file made every baseline or scan of the folder fail.
 
 Implementation note (2026-12-21): a subfolder that cannot be listed is reported as ERROR, and so are its baselined files (previously they were wrongly reported as DELETED). If the monitored folder itself cannot be listed, the scan or baseline fails with an error message. The "Baseline Created" dialog states how many files or folders could not be read.
 

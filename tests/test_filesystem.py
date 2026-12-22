@@ -222,3 +222,30 @@ def test_scan_directory_empty_directory_returns_no_records(tmp_path):
 
     assert records == []
     assert errors == []
+
+
+def test_scan_directory_does_not_follow_windows_junctions(tmp_path, monkeypatch):
+    """os.walk follows junctions and is_symlink() is False for them, so they
+    need their own check. Simulated, as only Windows has real ones."""
+    _write(tmp_path / "inside.txt", b"inside")
+    _write(tmp_path / "My Music" / "song.mp3", b"from another folder")
+    monkeypatch.setattr(type(tmp_path), "is_junction", lambda self: self.name == "My Music")
+
+    records, errors = scan_directory(tmp_path)
+
+    assert {record.path for record in records} == {"inside.txt"}
+    assert errors == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Junctions exist only on Windows.")
+def test_scan_directory_does_not_follow_real_junction(tmp_path):
+    import _winapi
+
+    _write(tmp_path / "outside" / "secret.txt", b"outside data")
+    _write(tmp_path / "monitored" / "inside.txt", b"inside")
+    _winapi.CreateJunction(str(tmp_path / "outside"), str(tmp_path / "monitored" / "link"))
+
+    records, errors = scan_directory(tmp_path / "monitored")
+
+    assert {record.path for record in records} == {"inside.txt"}
+    assert errors == []
