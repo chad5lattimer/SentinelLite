@@ -547,6 +547,8 @@ The exact progress calculation may be approximate if necessary.
 
 The application must never appear frozen during normal scanning.
 
+Implementation status (2026-12-22 run 2): scans show "Files processed: 742 / 1,284" and a filling bar, measured against the baseline's file count. If new files push the count past that total, the bar switches to a plain activity animation. Creating a baseline has no known total, so it shows a running count only. The worker thread now sends all updates through a queue and never calls Tk.
+
 14. Storage
 SQLite is preferred for scan history.
 
@@ -643,6 +645,8 @@ The application should make it clear that:
 If an attacker can modify both the monitored files and the baseline database, file integrity monitoring may be defeated.
 
 This limitation should be documented.
+
+Implementation status (2026-12-22 run 2): stated in the README and in the "Baseline Created" dialog.
 
 17.3 No Automatic Remediation
 The application must never automatically:
@@ -814,6 +818,8 @@ use:
 
 File Changed
 Provide tooltips or short explanations for security concepts where useful.
+
+Implementation status (2026-12-22 run 2): the Baseline section has a one-line explanation of what a baseline is.
 
 24. Application States
 The application should explicitly handle:

@@ -10,7 +10,7 @@ failed scan surfaces a user-friendly error rather than crashing
 (section 18). All modal dialogs (folder picker, confirmations,
 info/error boxes) are monkeypatched so tests never block on real user
 input, and the Tk event loop is pumped manually to let the background
-worker thread's ``after`` callbacks run -- consistent with
+worker's queued messages run -- consistent with
 ``tests/test_foundation.py``'s pattern of skipping when no display is
 available.
 """
@@ -38,28 +38,9 @@ def _require_display():
 def _pump_until(window, predicate, timeout: float = 20.0) -> None:
     """Run the real Tk event loop until ``predicate()`` is true.
 
-    This must drive an actual ``mainloop()`` rather than polling with
-    repeated ``update()`` calls: CPython's tkinter refuses to service a
-    background thread's ``after()`` call ("main thread is not in main
-    loop") unless the main thread is genuinely inside ``mainloop()``, which
-    is exactly the situation SentinelLite's background scan/baseline
-    threads run under in the real app (``app.py`` calls
-    ``window.mainloop()``). The poll callback itself runs on the GUI
-    thread (scheduled via ``after`` from the main thread), so it is safe.
-
-    The default timeout is intentionally generous (20s) rather than tuned
-    to the fast path: under ``pytest-cov`` line-tracing every hashing and
-    SQLite call in ``core``/``storage`` slows the background worker thread
-    down substantially, and a too-tight timeout here does not mean the
-    background task is stuck -- it means the main thread gave up on it
-    early. Giving up early is actively harmful: it calls ``window.quit()``
-    while the background thread may still be about to invoke ``self.after``
-    for real, which then races the now-stopped mainloop and raises "main
-    thread is not in main loop" on a daemon thread pytest reports as an
-    unrelated failure in whichever test happens to be running when it
-    surfaces. A single test run (no coverage) never needed anywhere near
-    5s; 20s leaves ample headroom under instrumentation without masking a
-    genuine hang (a real deadlock would still exceed it).
+    This drives ``mainloop()`` as the real app does (``app.py``). The poll
+    callback runs on the GUI thread, so it is safe. The timeout is generous
+    because coverage tracing slows the background worker considerably.
     """
     deadline = time.monotonic() + timeout
 
@@ -818,3 +799,123 @@ def test_scan_history_read_failure_shows_error(tmp_path, gui_window, monkeypatch
 
     assert gui_window._on_scan_history() is None
     assert errors == ["Unable to Open Scan History"]
+
+
+def test_scan_survives_the_event_loop_being_busy(tmp_path, gui_window):
+    """A worker must never call into Tk: Tk rejects such calls whenever the
+    event loop is not running, which lost the scan and left the window stuck
+    on "Scanning..." with every button disabled.
+    """
+    from core.scanner import list_scans
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "a.txt").write_text("one")
+
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    window._on_scan_now()
+    time.sleep(1.5)  # event loop not running; Tk gives up on foreign calls after 1s
+    _pump_until(window, lambda: not window._scan_in_progress, timeout=5)
+
+    assert len(list_scans(window._connection)) == 1
+    assert window.status_label.cget("text") == "✓ No Changes Detected"
+
+
+def test_scan_progress_shows_count_out_of_baseline_total(tmp_path, gui_window):
+    """PROJECT_SPEC.md section 13: "Files processed: 742 / 1,284"."""
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    for index in range(4):
+        (monitored / f"{index}.txt").write_text("x")
+
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    assert window.progress_bar.cget("mode") == "indeterminate"  # total not known yet
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    window._on_scan_now()
+    assert window.progress_bar.cget("mode") == "determinate"
+    window._update_progress(3, "2.txt", 4)
+    assert "3 / 4" in window.progress_detail_label.cget("text")
+    assert window.progress_bar.get() == pytest.approx(0.75)
+
+    # More files than the baseline had: the total is no longer meaningful.
+    window._update_progress(5, "new.txt", 4)
+    assert "Files processed: 5\n" in window.progress_detail_label.cget("text")
+    assert window.progress_bar.cget("mode") == "indeterminate"
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+
+def test_closing_the_window_during_a_scan_is_clean(tmp_path, monkeypatch):
+    """The still-running worker must not raise once the window is gone."""
+    import threading
+
+    _require_display()
+    from gui import main_window
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    release = threading.Event()
+    finished = threading.Event()
+    thread_errors = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: thread_errors.append(args.exc_value))
+
+    def slow_create_baseline(root, progress_callback=None):
+        release.wait(10)
+        try:
+            progress_callback(1, "a.txt")
+        finally:
+            finished.set()
+        raise OSError("stop here")
+
+    monkeypatch.setattr(main_window, "create_baseline", slow_create_baseline)
+    window = main_window.MainWindow(db_path=tmp_path / "test.db")
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    worker = next(t for t in threading.enumerate() if t.name == "sentinellite-worker")
+    window._on_close()
+    release.set()
+    worker.join(10)
+
+    assert finished.is_set()
+    assert not worker.is_alive()
+    assert thread_errors == []
+
+
+def test_dead_tk_objects_are_not_finalized_on_the_worker_thread(tmp_path, gui_window, monkeypatch):
+    """Finalizing a closed window's fonts on the worker made it hang forever."""
+    import gc
+    import threading
+
+    from gui import main_window
+
+    finalized_on = []
+
+    class FakeFont:
+        def __init__(self):
+            self.cycle = self
+
+        def __del__(self):
+            finalized_on.append(threading.current_thread())
+
+    def collecting_create_baseline(*args, **kwargs):
+        gc.collect()
+        return create_baseline(*args, **kwargs)
+
+    create_baseline = main_window.create_baseline
+    monkeypatch.setattr(main_window, "create_baseline", collecting_create_baseline)
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+
+    window = gui_window
+    window._set_directory(monitored)
+    FakeFont()
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    assert finalized_on == [threading.main_thread()]

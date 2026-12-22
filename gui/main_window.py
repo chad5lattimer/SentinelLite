@@ -12,13 +12,16 @@ filesystem state itself; it always delegates to ``core``.
 Long-running work (creating a baseline, running a scan) happens on a
 background thread so the Tk event loop is never blocked (section 13:
 "Do not perform a large filesystem scan directly on the GUI event loop").
-Worker threads never touch Tk widgets directly -- they schedule updates
-back onto the GUI thread via ``self.after(...)``.
+Worker threads never call into Tk at all, not even ``after``: Tk rejects
+calls from other threads whenever its event loop is not running. They put
+messages on a queue that the GUI thread polls.
 """
 
 from __future__ import annotations
 
+import gc
 import logging
+import queue
 import sqlite3
 import threading
 import time
@@ -59,9 +62,15 @@ logger = logging.getLogger(__name__)
 
 #: Minimum time between progress-bar updates while a background scan or
 #: baseline creation is running, so a directory with many files does not
-#: flood the Tk event loop with ``after`` calls (PROJECT_SPEC.md section 34:
+#: flood the GUI thread with updates (PROJECT_SPEC.md section 34:
 #: "The exact progress calculation may be approximate if necessary").
 _PROGRESS_UPDATE_INTERVAL_SECONDS = 0.1
+
+#: How often the GUI thread checks for messages from a background worker.
+_WORKER_POLL_INTERVAL_MS = 50
+
+#: A worker's message to the GUI thread: (is this its last one, what to run).
+_WorkerMessage = tuple[bool, Callable[[], None]]
 
 
 class MainWindow(ctk.CTk):
@@ -212,6 +221,13 @@ class MainWindow(ctk.CTk):
         )
         self.baseline_status_label.grid(row=1, column=0, padx=16, pady=(0, 12), sticky="w")
 
+        # Short explanation for users new to the concept (section 23).
+        ctk.CTkLabel(
+            section,
+            text="A saved record of your files. Scans compare your files against it.",
+            text_color=("gray40", "gray70"),
+        ).grid(row=0, column=0, padx=(90, 16), pady=(12, 4), sticky="w")
+
         self.create_baseline_button = ctk.CTkButton(
             section, text="Create Baseline", state="disabled", command=self._on_create_baseline
         )
@@ -248,10 +264,10 @@ class MainWindow(ctk.CTk):
         self.progress_label = ctk.CTkLabel(section, text="Scanning...", anchor="w")
         self.progress_label.grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
 
-        # Total file counts are not known ahead of time without a second,
-        # wasted directory walk, so progress is shown as an indeterminate
-        # animation plus a running "files processed" count -- an accepted
-        # approximation per PROJECT_SPEC.md section 13.
+        # A scan measures progress against the baseline's file count, an
+        # approximation section 13 allows. Creating a baseline has no such
+        # total without a second, wasted directory walk, so the bar is then
+        # an indeterminate animation beside a running count.
         self.progress_bar = ctk.CTkProgressBar(section, mode="indeterminate")
         self.progress_bar.grid(row=1, column=0, padx=16, pady=(0, 4), sticky="ew")
 
@@ -401,7 +417,10 @@ class MainWindow(ctk.CTk):
                 f"Directory:\n{baseline.root_directory}\n\n"
                 f"Files:\n{baseline.file_count:,}\n\n"
                 f"Created:\n{format_display_time(baseline.created_at)}\n\n"
-                f"Status:\n✓ Baseline Ready{unreadable_note}"
+                f"Status:\n✓ Baseline Ready{unreadable_note}\n\n"
+                # Section 17.2: be clear about what the baseline cannot do.
+                "Note: scans trust this baseline. Someone who can change both your files "
+                "and SentinelLite's saved data could hide their changes."
             ),
         )
 
@@ -434,6 +453,7 @@ class MainWindow(ctk.CTk):
             worker=self._run_scan_worker,
             on_success=self._on_scan_complete,
             on_error=self._on_scan_error,
+            expected_files=self._baseline.file_count,
         )
 
     def _run_scan_worker(self, progress_callback) -> tuple[list[ScanResult], str, int]:
@@ -606,50 +626,85 @@ class MainWindow(ctk.CTk):
         worker: Callable[[Callable[[int, str], None]], object],
         on_success: Callable[[object], None],
         on_error: Callable[[Exception], None],
+        expected_files: int = 0,
     ) -> None:
         """Run ``worker`` on a background thread, keeping the GUI responsive.
 
         ``worker`` receives a progress callback and returns a result that is
         handed to ``on_success`` back on the GUI thread; any exception is
-        handed to ``on_error`` instead. Neither callback nor ``worker``'s
-        progress callback ever touches Tk widgets from the worker thread
-        itself -- updates are marshalled via ``self.after``.
+        handed to ``on_error`` instead. ``expected_files`` is the approximate
+        number of files to process, or 0 if unknown. The thread communicates
+        only through ``messages``, which ``_poll_worker`` reads.
         """
         self._close_history_dialog()
         self._scan_in_progress = True
         self._set_controls_enabled(False)
         self.progress_label.configure(text=label)
         self.progress_detail_label.configure(text="")
+        self._set_progress_mode("determinate" if expected_files else "indeterminate")
         self._progress_section.grid()
-        self.progress_bar.start()
 
-        last_update = [0.0]
+        messages: queue.SimpleQueue[_WorkerMessage] = queue.SimpleQueue()
+        last_update = 0.0
 
         def progress_callback(processed: int, current_path: str) -> None:
+            nonlocal last_update
             now = time.monotonic()
-            if now - last_update[0] < _PROGRESS_UPDATE_INTERVAL_SECONDS:
+            if now - last_update < _PROGRESS_UPDATE_INTERVAL_SECONDS:
                 return
-            last_update[0] = now
-            self.after(0, lambda: self._update_progress(processed, current_path))
+            last_update = now
+            messages.put((False, lambda: self._update_progress(processed, current_path, expected_files)))
 
         def run() -> None:
             try:
                 result = worker(progress_callback)
             except Exception as caught:  # noqa: BLE001 - surfaced to the user, never swallowed
-                # Python implicitly deletes the `except ... as name` binding
-                # when the except block exits, so it must be copied to a
-                # plain variable here -- otherwise the lambda below raises
-                # NameError once `self.after` actually invokes it.
+                # Python deletes the `except ... as name` binding when the
+                # block exits, so copy it for the lambda to use later.
                 failure = caught
-                self.after(0, lambda: self._finish_background_task(on_error, failure))
+                messages.put((True, lambda: self._finish_background_task(on_error, failure)))
             else:
-                self.after(0, lambda: self._finish_background_task(on_success, result))
+                messages.put((True, lambda: self._finish_background_task(on_success, result)))
 
-        threading.Thread(target=run, daemon=True).start()
+        # Closed windows leave reference cycles holding Tk fonts and variables,
+        # whose finalizers call Tk. Free them here, on the GUI thread: if the
+        # garbage collector got to them on the worker, it could hang there.
+        gc.collect()
 
-    def _update_progress(self, processed: int, current_path: str) -> None:
+        threading.Thread(target=run, name="sentinellite-worker", daemon=True).start()
+        self.after(_WORKER_POLL_INTERVAL_MS, lambda: self._poll_worker(messages))
+
+    def _poll_worker(self, messages: queue.SimpleQueue[_WorkerMessage]) -> None:
+        """Run the worker's pending messages on the GUI thread until its last one."""
+        while True:
+            try:
+                is_last, action = messages.get_nowait()
+            except queue.Empty:
+                self.after(_WORKER_POLL_INTERVAL_MS, lambda: self._poll_worker(messages))
+                return
+            action()
+            if is_last:
+                return
+
+    def _set_progress_mode(self, mode: str) -> None:
+        self.progress_bar.stop()
+        self.progress_bar.configure(mode=mode)
+        if mode == "indeterminate":
+            self.progress_bar.start()
+        else:
+            self.progress_bar.set(0)
+
+    def _update_progress(self, processed: int, current_path: str, expected_files: int = 0) -> None:
+        count = f"{processed:,}"
+        if processed <= expected_files:
+            count += f" / {expected_files:,}"
+            self.progress_bar.set(processed / expected_files)
+        elif self.progress_bar.cget("mode") == "determinate":
+            # New files pushed the count past the baseline's total, so how
+            # much is left is unknown; a full bar would look finished.
+            self._set_progress_mode("indeterminate")
         self.progress_detail_label.configure(
-            text=f"Files processed: {processed:,}\nCurrent file: {current_path}"
+            text=f"Files processed: {count}\nCurrent file: {current_path}"
         )
 
     def _finish_background_task(self, callback: Callable[[object], None], payload: object) -> None:
