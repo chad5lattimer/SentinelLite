@@ -399,9 +399,9 @@ def test_format_display_time_falls_back_to_raw_string_for_malformed_input():
     """An unparsable timestamp is shown as-is rather than raising."""
     _require_display()
 
-    from gui.main_window import _format_display_time
+    from gui.formatting import format_display_time
 
-    assert _format_display_time("not-a-timestamp") == "not-a-timestamp"
+    assert format_display_time("not-a-timestamp") == "not-a-timestamp"
 
 
 def test_change_folder_selects_directory_via_dialog(tmp_path, gui_window, monkeypatch):
@@ -711,12 +711,12 @@ def test_scheduled_scans_button_opens_dialog(gui_window):
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="time.tzset is POSIX-only.")
 def test_format_display_time_converts_utc_to_local_time(monkeypatch):
     pytest.importorskip("tkinter")
-    from gui.main_window import _format_display_time
+    from gui.formatting import format_display_time
 
     with monkeypatch.context() as patch:
         patch.setenv("TZ", "EST5EDT,M3.2.0,M11.1.0")
         time.tzset()
-        formatted = _format_display_time("2026-08-26T04:31:00+00:00")
+        formatted = format_display_time("2026-08-26T04:31:00+00:00")
     time.tzset()
     assert formatted == "Aug 26, 2026 12:31 AM"
 
@@ -737,3 +737,84 @@ def test_reselecting_a_folder_shows_its_last_saved_scan(tmp_path, gui_window):
 
     assert after_scan != "Last scan: never"
     assert window.last_scan_label.cget("text") == after_scan
+
+
+def test_scan_history_reopens_and_exports_a_past_scan(tmp_path, gui_window, monkeypatch):
+    """Section 31: past scans can be browsed, reopened and exported."""
+    import json
+
+    from gui import dialogs
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "a.txt").write_text("before")
+    window = gui_window
+    assert str(window.history_button.cget("state")) == "disabled"
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    window._on_scan_now()
+    _pump_until(window, lambda: not window._scan_in_progress)
+    clean_scan_id = window._last_scan_id
+    (monitored / "a.txt").write_text("after")
+    window._on_scan_now()
+    _pump_until(window, lambda: not window._scan_in_progress)
+    changed_scan_id = window._last_scan_id
+
+    # Replacing the baseline must not hide the earlier scans.
+    monkeypatch.setattr(dialogs, "confirm_replace_baseline", lambda parent: True)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    dialog = window._on_scan_history()
+    assert dialog.tree.get_children() == (str(changed_scan_id), str(clean_scan_id))
+    assert dialog.tree.set(str(changed_scan_id), "outcome") == "⚠ Changes Detected"
+    assert str(dialog.view_button.cget("state")) == "disabled"
+    dialog.tree.selection_set(str(changed_scan_id))
+    window.update()
+    assert str(dialog.view_button.cget("state")) == "normal"
+    dialog._view_selected()
+
+    assert not dialog.winfo_exists()
+    assert [r.status for r in window.results_view._results] == [ScanStatus.MODIFIED]
+    status = window.status_label.cget("text")
+    assert status.startswith("Past scan from ") and status.endswith("⚠ Changes Detected")
+
+    destination = tmp_path / "past.json"
+    monkeypatch.setattr(dialogs, "choose_export_destination", lambda *a, **k: str(destination))
+    window._on_export_json()
+    exported = json.loads(destination.read_text(encoding="utf-8"))
+    assert exported["scan_id"] == changed_scan_id
+    assert exported["summary"]["modified"] == 1
+
+
+def test_scan_history_is_empty_for_unscanned_folder_and_closes_on_folder_change(tmp_path, gui_window):
+    first, second = tmp_path / "First", tmp_path / "Second"
+    first.mkdir()
+    second.mkdir()
+    gui_window._set_directory(first)
+
+    dialog = gui_window._on_scan_history()
+    assert dialog.tree.get_children() == ()
+    assert dialog.message_label.cget("text").startswith("No scans have been saved yet")
+
+    gui_window._set_directory(second)
+    assert not dialog.winfo_exists()
+
+
+def test_scan_history_read_failure_shows_error(tmp_path, gui_window, monkeypatch):
+    import sqlite3
+
+    from gui import dialogs, main_window
+
+    def fail(*_args):
+        raise sqlite3.DatabaseError("damaged")
+
+    errors = []
+    monkeypatch.setattr(main_window, "list_scans_for_directory", fail)
+    monkeypatch.setattr(dialogs, "show_error", lambda _parent, title, _message: errors.append(title))
+    gui_window._set_directory(tmp_path)
+
+    assert gui_window._on_scan_history() is None
+    assert errors == ["Unable to Open Scan History"]

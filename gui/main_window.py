@@ -35,10 +35,20 @@ from core.baseline import (
     find_baseline_for_directory,
     save_baseline,
 )
-from core.models import ScanStatus
-from core.scanner import ScanResult, list_scans, run_scan, save_scan
+from core.scanner import (
+    ScanMetadata,
+    ScanResult,
+    ScanSummary,
+    get_scan_results,
+    list_scans,
+    list_scans_for_directory,
+    run_scan,
+    save_scan,
+)
 from core.scheduler import SETTINGS_FILENAME
 from gui import dialogs
+from gui.formatting import format_display_time, scan_outcome_text
+from gui.history_dialog import HistoryDialog
 from gui.results_view import ResultsView
 from gui.schedule_dialog import ScheduleDialog
 from reports import exporter
@@ -52,17 +62,6 @@ logger = logging.getLogger(__name__)
 #: flood the Tk event loop with ``after`` calls (PROJECT_SPEC.md section 34:
 #: "The exact progress calculation may be approximate if necessary").
 _PROGRESS_UPDATE_INTERVAL_SECONDS = 0.1
-
-
-def _format_display_time(iso_timestamp: str) -> str:
-    """Render an ISO-8601 timestamp as friendly local time, e.g. "Aug 26, 2026 12:31 AM"."""
-    try:
-        parsed = datetime.fromisoformat(iso_timestamp)
-    except ValueError:
-        return iso_timestamp
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone()  # timestamps are stored in UTC
-    return parsed.strftime("%b %d, %Y %I:%M %p")
 
 
 class MainWindow(ctk.CTk):
@@ -100,7 +99,9 @@ class MainWindow(ctk.CTk):
         self._baseline: Baseline | None = None
         self._scan_in_progress = False
 
-        # The most recently completed scan, kept so "Export CSV"/"Export
+        self._history_dialog: HistoryDialog | None = None
+
+        # The scan on display (just completed, or reopened from history), kept so "Export CSV"/"Export
         # JSON" (section 15) can re-serialize it without a second scan.
         self._last_scan_id: int | None = None
         self._last_scan_results: list[ScanResult] = []
@@ -231,7 +232,12 @@ class MainWindow(ctk.CTk):
         self.scan_now_button = ctk.CTkButton(
             section, text="Scan Now", state="disabled", command=self._on_scan_now
         )
-        self.scan_now_button.grid(row=1, column=1, padx=16, pady=(0, 12), sticky="e")
+        self.scan_now_button.grid(row=1, column=2, padx=(0, 16), pady=(0, 12), sticky="e")
+
+        self.history_button = ctk.CTkButton(
+            section, text="Scan History", state="disabled", command=self._on_scan_history
+        )
+        self.history_button.grid(row=1, column=1, padx=(16, 8), pady=(0, 12), sticky="e")
 
     def _build_progress_section(self) -> None:
         section = ctk.CTkFrame(self)
@@ -304,9 +310,11 @@ class MainWindow(ctk.CTk):
         callback) so tests can drive the workflow without a real folder
         picker.
         """
+        self._close_history_dialog()
         self._directory = Path(directory).resolve()
         self.directory_value_label.configure(text=str(self._directory))
         self.create_baseline_button.configure(state="normal")
+        self.history_button.configure(state="normal")
 
         self._baseline = find_baseline_for_directory(self._connection, self._directory)
         self.results_view.clear()
@@ -331,14 +339,14 @@ class MainWindow(ctk.CTk):
         if history:
             latest = history[0]
             self.last_scan_label.configure(
-                text=f"Last scan: {_format_display_time(latest.completed_at or latest.started_at)}"
+                text=f"Last scan: {format_display_time(latest.completed_at or latest.started_at)}"
             )
 
     def _show_baseline_ready(self, baseline: Baseline) -> None:
         self.baseline_status_label.configure(
             text=(
                 "Status: Ready\n"
-                f"Created: {_format_display_time(baseline.created_at)}\n"
+                f"Created: {format_display_time(baseline.created_at)}\n"
                 f"Files: {baseline.file_count:,}"
             )
         )
@@ -392,7 +400,7 @@ class MainWindow(ctk.CTk):
             (
                 f"Directory:\n{baseline.root_directory}\n\n"
                 f"Files:\n{baseline.file_count:,}\n\n"
-                f"Created:\n{_format_display_time(baseline.created_at)}\n\n"
+                f"Created:\n{format_display_time(baseline.created_at)}\n\n"
                 f"Status:\n✓ Baseline Ready{unreadable_note}"
             ),
         )
@@ -446,7 +454,7 @@ class MainWindow(ctk.CTk):
 
     def _on_scan_complete(self, outcome: tuple[list[ScanResult], str, int]) -> None:
         results, completed_at, scan_id = outcome
-        display_time = _format_display_time(completed_at)
+        display_time = format_display_time(completed_at)
         self.results_view.set_results(results, timestamp=display_time)
         self.last_scan_label.configure(text=f"Last scan: {display_time}")
 
@@ -456,17 +464,7 @@ class MainWindow(ctk.CTk):
         self._last_scan_results = results
         self._last_scan_timestamp = completed_at
 
-        has_errors = any(result.status == ScanStatus.ERROR for result in results)
-        has_changes = any(
-            result.status in (ScanStatus.MODIFIED, ScanStatus.NEW, ScanStatus.DELETED)
-            for result in results
-        )
-        if has_errors:
-            self.status_label.configure(text="⚠ Scan Completed With Errors")
-        elif has_changes:
-            self.status_label.configure(text="⚠ Changes Detected")
-        else:
-            self.status_label.configure(text="✓ No Changes Detected")
+        self.status_label.configure(text=scan_outcome_text(ScanSummary.from_results(results)))
 
     def _on_scan_error(self, error: Exception) -> None:
         directory = self._baseline.root_directory if self._baseline else "the monitored directory"
@@ -482,6 +480,58 @@ class MainWindow(ctk.CTk):
                 "Check the application log for details."
             ),
         )
+
+    # ------------------------------------------------------------------
+    # Scan history (PROJECT_SPEC.md section 31)
+    # ------------------------------------------------------------------
+
+    def _on_scan_history(self) -> HistoryDialog | None:
+        if self._directory is None or self._scan_in_progress:
+            return None
+        self._close_history_dialog()
+        try:
+            scans = list_scans_for_directory(self._connection, self._directory)
+        except sqlite3.Error as error:
+            self._show_history_error(error)
+            return None
+        self._history_dialog = HistoryDialog(
+            self, directory=str(self._directory), scans=scans, on_view=self._show_past_scan
+        )
+        self._history_dialog.focus()
+        return self._history_dialog
+
+    def _show_past_scan(self, scan: ScanMetadata) -> None:
+        """Load a saved scan into the results view, where it can also be exported."""
+        try:
+            results = get_scan_results(self._connection, scan.scan_id)
+        except (sqlite3.Error, ValueError) as error:  # ValueError: unknown stored status
+            self._show_history_error(error)
+            return
+        timestamp = scan.completed_at or scan.started_at
+        display_time = format_display_time(timestamp)
+        self.results_view.set_results(results, timestamp=display_time)
+        self._last_scan_id = scan.scan_id
+        self._last_scan_results = results
+        self._last_scan_timestamp = timestamp
+        # Named as a past scan so it is not mistaken for the current state.
+        outcome = scan_outcome_text(ScanSummary.from_results(results))
+        self.status_label.configure(text=f"Past scan from {display_time}: {outcome}")
+
+    def _show_history_error(self, error: Exception) -> None:
+        logger.error("Reading scan history for %s failed.", self._directory, exc_info=error)
+        dialogs.show_error(
+            self,
+            "Unable to Open Scan History",
+            (
+                "The application could not read the saved scan history.\n\n"
+                "Check the application log for details."
+            ),
+        )
+
+    def _close_history_dialog(self) -> None:
+        if self._history_dialog is not None and self._history_dialog.winfo_exists():
+            self._history_dialog.destroy()
+        self._history_dialog = None
 
     def _clear_last_scan(self) -> None:
         self._last_scan_id = None
@@ -565,6 +615,7 @@ class MainWindow(ctk.CTk):
         progress callback ever touches Tk widgets from the worker thread
         itself -- updates are marshalled via ``self.after``.
         """
+        self._close_history_dialog()
         self._scan_in_progress = True
         self._set_controls_enabled(False)
         self.progress_label.configure(text=label)
@@ -615,6 +666,7 @@ class MainWindow(ctk.CTk):
             state=state if self._directory is not None else "disabled"
         )
         self.scan_now_button.configure(state=state if self._baseline is not None else "disabled")
+        self.history_button.configure(state=state if self._directory is not None else "disabled")
 
     # ------------------------------------------------------------------
     # Shutdown

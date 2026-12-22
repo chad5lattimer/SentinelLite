@@ -17,7 +17,8 @@ specification and development plan.
 > all of this: pick a folder, create a baseline (with a confirmation
 > before replacing an existing one), run a scan on a background thread so
 > the UI never freezes, view a filterable results table with summary
-> counts, and export the results of the last scan to CSV or JSON. An
+> counts, reopen past scans from the "Scan History" button, and export the
+> scan on display to CSV or JSON. An
 > uncaught GUI-callback exception now surfaces a friendly "Fatal
 > application error" dialog instead of vanishing silently (important once
 > packaged with `--windowed`, which has no console). `build_exe.bat`
@@ -85,7 +86,8 @@ sentinellite/
 ├── core/                # Hashing, filesystem, baseline, scan engine (security logic)
 ├── storage/              # SQLite database + repository layer
 ├── gui/                 # CustomTkinter GUI (presentation only): main_window,
-│                          results_view (table + filters), dialogs (folder
+│                          results_view (table + filters), history_dialog
+│                          (past scans), schedule_dialog, dialogs (folder
 │                          picker, confirmations, error/info boxes)
 ├── reports/              # CSV/JSON export (reports/exporter.py)
 ├── tests/               # pytest test suite

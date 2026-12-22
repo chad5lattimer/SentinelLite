@@ -1012,7 +1012,7 @@ User-friendly error dialogs
 Improved logging
 Optional Windows scheduled scanning
 
-Open item (2026-12-21): Scan history UI is NOT built. It was deferred during Run 6; scans are stored in SQLite, but the GUI shows only the latest scan's time, with no way to browse or reopen past scans.
+Implementation status (2026-12-22): Scan history UI done -- a "Scan History" button in the Scan section opens gui/history_dialog.py, which lists the selected folder's saved scans (including those made against replaced baselines) with their time, result and counts. "View Results" reopens a scan in the main results view, labelled "Past scan from ...", where it can be filtered, sorted and exported.
 
 Priority order:
 

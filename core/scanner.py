@@ -47,6 +47,7 @@ __all__ = [
     "save_scan",
     "get_scan_results",
     "list_scans",
+    "list_scans_for_directory",
 ]
 
 
@@ -283,3 +284,10 @@ def get_scan_results(connection: sqlite3.Connection, scan_id: int) -> list[ScanR
 def list_scans(connection: sqlite3.Connection, baseline_id: int | None = None) -> list[ScanMetadata]:
     """Return scan history (most recent first), optionally filtered to one baseline."""
     return repository.list_scans(connection, baseline_id=baseline_id)
+
+
+def list_scans_for_directory(
+    connection: sqlite3.Connection, root_directory: Path | str
+) -> list[ScanMetadata]:
+    """Return a folder's scan history (most recent first) across all its baselines."""
+    return repository.list_scans_for_directory(connection, str(Path(root_directory).resolve()))

@@ -260,6 +260,22 @@ def list_scans(connection: sqlite3.Connection, baseline_id: int | None = None) -
     ]
 
 
+def list_scans_for_directory(connection: sqlite3.Connection, root_directory: str) -> list[ScanMetadata]:
+    """Return a folder's scan history, most recent first.
+
+    Includes scans made against earlier baselines of the same folder, so
+    replacing a baseline does not hide the history before it.
+    """
+    rows = connection.execute(
+        "SELECT scans.id, baseline_id, started_at, completed_at, modified_count, new_count, "
+        "deleted_count, unchanged_count, error_count "
+        "FROM scans JOIN baselines ON baselines.id = scans.baseline_id "
+        "WHERE baselines.root_directory = ? ORDER BY scans.id DESC",
+        (root_directory,),
+    ).fetchall()
+    return [ScanMetadata(*row) for row in rows]
+
+
 def list_baseline_directories(connection: sqlite3.Connection) -> list[str]:
     """Return every distinct monitored root directory that has a baseline.
 

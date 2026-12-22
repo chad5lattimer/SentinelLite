@@ -239,3 +239,37 @@ def test_list_scans_orders_most_recent_first_and_filters_by_baseline(tmp_path):
 
         only_baseline_one = list_scans(connection, baseline_id=baseline_one)
         assert [scan.scan_id for scan in only_baseline_one] == [scan_one]
+
+
+def test_list_scans_for_directory_spans_replaced_baselines(tmp_path):
+    from storage.repository import list_scans_for_directory
+
+    with connect(tmp_path / "test.db") as connection:
+        scan_ids = []
+        for root in ("/one", "/two", "/one"):
+            baseline_id = insert_baseline(
+                connection,
+                created_at="2026-01-01T00:00:00",
+                root_directory=root,
+                application_version="0.1.0",
+                files=_files(),
+            )
+            scan_ids.append(
+                insert_scan(
+                    connection,
+                    baseline_id=baseline_id,
+                    started_at="2026-01-02T00:00:00",
+                    completed_at="2026-01-02T00:00:01",
+                    modified_count=1,
+                    new_count=2,
+                    deleted_count=3,
+                    unchanged_count=4,
+                    error_count=5,
+                    results=[],
+                )
+            )
+
+        history = list_scans_for_directory(connection, "/one")
+        assert [scan.scan_id for scan in history] == [scan_ids[2], scan_ids[0]]
+        assert history == [s for s in list_scans(connection) if s.scan_id != scan_ids[1]]
+        assert list_scans_for_directory(connection, "/three") == []
