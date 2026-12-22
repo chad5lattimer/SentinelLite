@@ -688,6 +688,8 @@ Technical details should be available in the log.
 
 Implementation status (2026-12-22 run 3): when a scan has errors, selecting a file marked ERROR shows the reason in plain language below the results table, for current and past scans. The original system message stays in the log and in the JSON export. The CSV export keeps the columns fixed in section 15.1, so it does not include the reason.
 
+Implementation status (2026-12-22 run 5): at startup, a database that is locked or cannot be opened is no longer reported as damaged. The message now says so and suggests trying again; only a file that really is damaged gets the advice to restore it or start fresh.
+
 19. Testing Requirements
 Use pytest.
 

@@ -187,11 +187,11 @@ class ResultsView(ctk.CTkFrame):
         self._sort_reverse.clear()
 
         summary = ScanSummary.from_results(self._results)
-        self._summary_labels["Modified"].configure(text=f"Modified: {summary.modified}")
-        self._summary_labels["New"].configure(text=f"New: {summary.new}")
-        self._summary_labels["Deleted"].configure(text=f"Deleted: {summary.deleted}")
-        self._summary_labels["Unchanged"].configure(text=f"Unchanged: {summary.unchanged}")
-        self._summary_labels["Errors"].configure(text=f"Errors: {summary.errors}")
+        self._summary_labels["Modified"].configure(text=f"Modified: {summary.modified:,}")
+        self._summary_labels["New"].configure(text=f"New: {summary.new:,}")
+        self._summary_labels["Deleted"].configure(text=f"Deleted: {summary.deleted:,}")
+        self._summary_labels["Unchanged"].configure(text=f"Unchanged: {summary.unchanged:,}")
+        self._summary_labels["Errors"].configure(text=f"Errors: {summary.errors:,}")
 
         export_state = "normal" if self._results else "disabled"
         self.export_csv_button.configure(state=export_state)

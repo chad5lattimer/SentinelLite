@@ -19,7 +19,13 @@ import pytest
 
 from core.models import FileRecord, ScanStatus
 from core.scanner import ScanResult
-from storage.database import DatabaseCorruptedError, connect, get_connection, initialize_database
+from storage.database import (
+    DatabaseCorruptedError,
+    DatabaseUnavailableError,
+    connect,
+    get_connection,
+    initialize_database,
+)
 from storage.repository import (
     get_baseline_files,
     get_baseline_metadata,
@@ -87,6 +93,28 @@ def test_get_connection_raises_and_closes_on_corrupted_file(tmp_path):
 
     with pytest.raises(DatabaseCorruptedError):
         get_connection(db_path)
+
+
+def test_locked_database_is_unavailable_not_corrupted(tmp_path):
+    db_path = tmp_path / "sentinellite.db"
+    get_connection(db_path).close()
+
+    blocker = sqlite3.connect(db_path, isolation_level=None)
+    connection = sqlite3.connect(db_path, timeout=0)
+    try:
+        blocker.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(DatabaseUnavailableError):
+            initialize_database(connection)
+        blocker.execute("ROLLBACK")
+        initialize_database(connection)  # usable again once the lock is gone
+    finally:
+        connection.close()
+        blocker.close()
+
+
+def test_database_that_cannot_be_opened_is_unavailable(tmp_path):
+    with pytest.raises(DatabaseUnavailableError):
+        get_connection(tmp_path)  # a folder, not a file
 
 
 # --- storage.repository: baselines -------------------------------------

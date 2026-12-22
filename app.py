@@ -12,7 +12,7 @@ import sys
 from config import APP_NAME, APP_VERSION, PATHS, configure_logging
 from gui import dialogs
 from gui.main_window import MainWindow
-from storage.database import DatabaseCorruptedError
+from storage.database import DatabaseCorruptedError, DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,15 @@ def _report_startup_failure(error: Exception) -> None:
             f"{PATHS.database_path}\n\n"
             "Restore it from a backup, or move it elsewhere to start fresh. "
             "Starting fresh means creating your baselines again."
+        )
+    elif isinstance(error, DatabaseUnavailableError):
+        message = (
+            "The SentinelLite database could not be opened:\n\n"
+            f"{PATHS.database_path}\n\n"
+            "Another program may be using it, the disk may be full, or you may not "
+            "have permission to open it. Your baselines have not been deleted.\n\n"
+            "Wait a moment and try again. If this keeps happening, check the "
+            f"application log for details:\n\n{PATHS.log_file}"
         )
     else:
         message = (

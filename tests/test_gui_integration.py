@@ -263,6 +263,22 @@ def test_results_view_filter_shows_only_matching_status():
         root.destroy()
 
 
+def test_results_view_summary_groups_thousands():
+    _require_display()
+    import customtkinter as ctk
+
+    from core.scanner import ScanResult
+    from gui.results_view import ResultsView
+
+    root = ctk.CTk()
+    try:
+        view = ResultsView(root)
+        view.set_results([ScanResult(f"{i}.txt", ScanStatus.UNCHANGED) for i in range(1273)])
+        assert view._summary_labels["Unchanged"].cget("text") == "Unchanged: 1,273"
+    finally:
+        root.destroy()
+
+
 def test_results_view_export_buttons_enable_with_results_and_invoke_callbacks():
     _require_display()
 

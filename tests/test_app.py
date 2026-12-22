@@ -99,6 +99,18 @@ def test_main_explains_a_damaged_database(monkeypatch, tmp_path):
     assert database.read_bytes().startswith(b"not a database")
 
 
+def test_main_does_not_call_an_unavailable_database_damaged(monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "configure_logging", lambda: tmp_path / "log")
+    real_window = app.MainWindow
+    monkeypatch.setattr(app, "MainWindow", lambda: real_window(db_path=tmp_path))  # a folder
+    shown = []
+    monkeypatch.setattr(app.dialogs, "show_startup_error", lambda title, message: shown.append(message))
+
+    assert app.main([]) == 1
+    assert "could not be opened" in shown[0]
+    assert "damaged" not in shown[0] and "start fresh" not in shown[0]
+
+
 def test_main_survives_startup_dialog_failure(monkeypatch, tmp_path, caplog):
     monkeypatch.setattr(app, "configure_logging", lambda: tmp_path / "log")
 

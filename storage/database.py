@@ -38,6 +38,15 @@ class DatabaseCorruptedError(Exception):
     """
 
 
+class DatabaseUnavailableError(Exception):
+    """Raised when the database cannot be opened right now but is not damaged.
+
+    For example it is locked by another program, the disk is full, or access
+    is denied. Kept apart from ``DatabaseCorruptedError`` so that nobody is
+    told to discard a healthy database.
+    """
+
+
 _SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS baselines (
@@ -93,12 +102,19 @@ def initialize_database(connection: sqlite3.Connection) -> None:
     Raises:
         DatabaseCorruptedError: If ``connection`` points at a file that is
             not a valid SQLite database (e.g. corrupted/truncated).
+        DatabaseUnavailableError: If the file cannot be used right now
+            (e.g. locked, read-only, disk full).
     """
     try:
         with connection:
             connection.execute("PRAGMA foreign_keys = ON")
             for statement in _SCHEMA_STATEMENTS:
                 connection.execute(statement)
+    except sqlite3.OperationalError as error:
+        # A subclass of DatabaseError, so it must be caught first. It reports
+        # trouble reaching the file, not damage to its contents.
+        logger.error("Database is unavailable: %s", error)
+        raise DatabaseUnavailableError(str(error)) from error
     except sqlite3.DatabaseError as error:
         # sqlite3 raises DatabaseError (e.g. "file is not a database") for
         # a corrupted/malformed file, not for a missing one -- a missing
@@ -121,12 +137,17 @@ def get_connection(db_path: Path) -> sqlite3.Connection:
     Raises:
         DatabaseCorruptedError: If the file exists but is not a valid
             SQLite database.
+        DatabaseUnavailableError: If the file cannot be opened right now.
     """
-    connection = sqlite3.connect(db_path)
+    try:
+        connection = sqlite3.connect(db_path)
+    except sqlite3.OperationalError as error:
+        logger.error("Database could not be opened: %s", error)
+        raise DatabaseUnavailableError(str(error)) from error
     connection.row_factory = sqlite3.Row
     try:
         initialize_database(connection)
-    except DatabaseCorruptedError:
+    except (DatabaseCorruptedError, DatabaseUnavailableError):
         connection.close()
         raise
     return connection
