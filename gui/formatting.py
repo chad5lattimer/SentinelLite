@@ -2,9 +2,32 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
-from core.scanner import ScanSummary
+from core.scanner import FOLDER_ERROR_PREFIX, ScanSummary
+
+#: Python's text for an ``OSError``, e.g. "[Errno 13] Permission denied: 'a.txt'".
+_OS_ERROR_PATTERN = re.compile(r"\[(Errno|WinError) (\d+)\] (.*)", re.DOTALL)
+_TRAILING_FILENAME_PATTERN = re.compile(r""": (?:'.*'|".*")$""", re.DOTALL)
+
+_ACCESS_DENIED = "Access was denied. You may not have permission, or another program may be using it."
+_IN_USE = "Another program is using it."
+_MISSING = "It was moved or deleted during the scan."
+_READ_FAILURE = "The drive reported a read error."
+
+#: Plain-language reasons (section 18) for the errors a scan commonly meets.
+_OS_ERROR_REASONS = {
+    ("Errno", 1): _ACCESS_DENIED,
+    ("Errno", 2): _MISSING,
+    ("Errno", 5): _READ_FAILURE,
+    ("Errno", 13): _ACCESS_DENIED,
+    ("WinError", 2): _MISSING,
+    ("WinError", 3): _MISSING,
+    ("WinError", 5): _ACCESS_DENIED,
+    ("WinError", 32): _IN_USE,
+    ("WinError", 33): _IN_USE,
+}
 
 
 def format_display_time(iso_timestamp: str) -> str:
@@ -25,3 +48,22 @@ def scan_outcome_text(summary: ScanSummary) -> str:
     if summary.modified or summary.new or summary.deleted:
         return "⚠ Changes Detected"
     return "✓ No Changes Detected"
+
+
+def describe_read_error(message: str | None) -> str:
+    """Turn a scan result's stored error message into a plain-language reason.
+
+    Unrecognized system errors keep the system's own wording, without the
+    error code and the file name.
+    """
+    if not message:
+        return "No reason was recorded."
+    if message.startswith(FOLDER_ERROR_PREFIX):
+        reason = describe_read_error(message[len(FOLDER_ERROR_PREFIX):])
+        return f"The folder containing it could not be read. {reason}"
+    match = _OS_ERROR_PATTERN.fullmatch(message)
+    if match is None:
+        return message
+    kind, code, text = match.groups()
+    known_reason = _OS_ERROR_REASONS.get((kind, int(code)))
+    return known_reason or f"The system reported: {_TRAILING_FILENAME_PATTERN.sub('', text)}"

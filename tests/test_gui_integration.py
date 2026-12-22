@@ -919,3 +919,105 @@ def test_dead_tk_objects_are_not_finalized_on_the_worker_thread(tmp_path, gui_wi
     _pump_until(window, lambda: not window._scan_in_progress)
 
     assert finalized_on == [threading.main_thread()]
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("[Errno 13] Permission denied: 'C:\\\\Docs\\\\a.txt'", "Access was denied."),
+        ("[WinError 5] Access is denied: 'C:\\\\Docs'", "Access was denied."),
+        ("[WinError 32] The process cannot access the file: 'a.txt'", "Another program is using it."),
+        ("[Errno 2] No such file or directory: 'a.txt'", "It was moved or deleted during the scan."),
+        (
+            "Folder could not be read: [Errno 13] Permission denied: 'Docs'",
+            "The folder containing it could not be read. Access was denied.",
+        ),
+        ("[Errno 22] Invalid argument: \"it's.txt\"", "The system reported: Invalid argument"),
+        ("simulated failure", "simulated failure"),
+        (None, "No reason was recorded."),
+    ],
+)
+def test_describe_read_error_uses_plain_language(message, expected):
+    pytest.importorskip("customtkinter")
+    from gui.formatting import describe_read_error
+
+    reason = describe_read_error(message)
+    assert reason.startswith(expected)
+    assert "Errno" not in reason and "WinError" not in reason and ".txt" not in reason
+
+
+def test_results_view_explains_why_the_selected_file_is_an_error(tmp_path, gui_window, monkeypatch):
+    """Section 18: the reason is visible without opening the log, also for past scans."""
+    import core.filesystem as filesystem
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "good.txt").write_text("ok")
+    (monitored / "locked.txt").write_text("secret")
+    window = gui_window
+    view = window.results_view
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+    assert not view.error_detail_label.grid_info()
+
+    real_sha256 = filesystem.calculate_sha256
+
+    def deny_locked(path, *args, **kwargs):
+        if path.name == "locked.txt":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_sha256(path, *args, **kwargs)
+
+    monkeypatch.setattr(filesystem, "calculate_sha256", deny_locked)
+    window._on_scan_now()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    def select(name: str) -> str:
+        row = next(row for row, result in view._result_by_row.items() if result.path == name)
+        view.tree.selection_set(row)
+        window.update()
+        return view.error_detail_label.cget("text")
+
+    hint = "Select a file marked ERROR to see why it could not be read."
+    assert view.error_detail_label.grid_info()
+    assert view.error_detail_label.cget("text") == hint
+    assert select("locked.txt").startswith("Unable to read locked.txt\nAccess was denied.")
+    assert select("good.txt") == hint
+
+    # Re-rendering drops the selection, so the reason must not linger.
+    select("locked.txt")
+    view._on_filter_changed("Errors")
+    assert view.error_detail_label.cget("text") == hint
+
+    # The reason is saved with the scan, so it survives reopening from history.
+    past_scan = next(iter(window._on_scan_history()._scans.values()))
+    window._show_past_scan(past_scan)
+    assert select("locked.txt").startswith("Unable to read locked.txt\nAccess was denied.")
+
+    window._set_directory(tmp_path)
+    assert not view.error_detail_label.grid_info()
+
+
+def test_results_rows_stay_visible_at_the_minimum_window_size(tmp_path, gui_window):
+    """With a baseline loaded and an error explained, the table must not be squeezed out."""
+    from core.scanner import ScanResult
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "a.txt").write_text("a")
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    view = window.results_view
+    view.set_results([ScanResult(f"{i}.txt", ScanStatus.ERROR, error_message="failed") for i in range(5)])
+    first, second = view.tree.get_children()[:2]
+    view.tree.selection_set(first)
+    min_width, min_height = window.wm_minsize()
+    window.wm_geometry(f"{min_width}x{min_height}")
+    _pump_until(window, lambda: window.winfo_height() == min_height)
+    window.update()
+
+    _x, y, _width, height = view.tree.bbox(second)
+    assert y + height <= view.tree.winfo_height()

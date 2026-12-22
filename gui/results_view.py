@@ -19,6 +19,7 @@ import customtkinter as ctk
 
 from core.models import ScanStatus
 from core.scanner import ScanResult, ScanSummary
+from gui.formatting import describe_read_error
 
 #: Filter options, per PROJECT_SPEC.md section 12.
 FILTER_OPTIONS: tuple[str, ...] = ("All", "Modified", "New", "Deleted", "Unchanged", "Errors")
@@ -48,6 +49,17 @@ _HEADINGS: dict[str, str] = {
     "size": "Size",
     "timestamp": "Timestamp",
 }
+#: Relative widths: status and timestamp must fit whole, hashes may be cut off.
+_COLUMN_WIDTHS: dict[str, int] = {
+    "status": 110,
+    "file": 200,
+    "baseline_hash": 130,
+    "current_hash": 130,
+    "size": 80,
+    "timestamp": 170,
+}
+
+_ERROR_HINT = "Select a file marked ERROR to see why it could not be read."
 
 
 class ResultsView(ctk.CTkFrame):
@@ -57,6 +69,7 @@ class ResultsView(ctk.CTkFrame):
         super().__init__(master, fg_color="transparent")
 
         self._results: list[ScanResult] = []
+        self._result_by_row: dict[str, ScanResult] = {}
         self._timestamp = ""
         self._active_filter = "All"
         self._sort_reverse: dict[str, bool] = {}
@@ -69,6 +82,7 @@ class ResultsView(ctk.CTkFrame):
         self._build_summary()
         self._build_filter()
         self._build_table()
+        self._build_error_detail()
 
     # ------------------------------------------------------------------
     # Layout
@@ -131,12 +145,16 @@ class ResultsView(ctk.CTkFrame):
         style.configure("SentinelLite.Treeview", rowheight=24)
 
         self.tree = ttk.Treeview(
-            table_frame, columns=_COLUMNS, show="headings", style="SentinelLite.Treeview"
+            table_frame,
+            columns=_COLUMNS,
+            show="headings",
+            selectmode="browse",
+            style="SentinelLite.Treeview",
         )
+        self.tree.bind("<<TreeviewSelect>>", lambda _event: self._update_error_detail())
         for column in _COLUMNS:
             self.tree.heading(column, text=_HEADINGS[column], command=lambda c=column: self._sort_by(c))
-            width = 90 if column in ("status", "size") else 160
-            self.tree.column(column, width=width, anchor="w")
+            self.tree.column(column, width=_COLUMN_WIDTHS[column], anchor="w")
 
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
@@ -149,6 +167,14 @@ class ResultsView(ctk.CTkFrame):
         self.tree.tag_configure("deleted", foreground="#dc2626")
         self.tree.tag_configure("unchanged", foreground="#16a34a")
         self.tree.tag_configure("error", foreground="#dc2626")
+
+    def _build_error_detail(self) -> None:
+        """Line below the table saying why the selected file got ERROR (section 18)."""
+        self.error_detail_label = ctk.CTkLabel(
+            self, text="", anchor="w", justify="left", wraplength=700
+        )
+        self.error_detail_label.grid(row=3, column=0, sticky="w", padx=4, pady=(0, 4))
+        self.error_detail_label.grid_remove()  # shown only when a scan has errors
 
     # ------------------------------------------------------------------
     # Public API
@@ -193,8 +219,9 @@ class ResultsView(ctk.CTkFrame):
 
     def _render_rows(self) -> None:
         self.tree.delete(*self.tree.get_children())
+        self._result_by_row.clear()
         for result in self._visible_results():
-            self.tree.insert(
+            row = self.tree.insert(
                 "",
                 "end",
                 values=(
@@ -207,6 +234,21 @@ class ResultsView(ctk.CTkFrame):
                 ),
                 tags=(_STATUS_TAG[result.status],),
             )
+            self._result_by_row[row] = result
+        self._update_error_detail()
+
+    def _update_error_detail(self) -> None:
+        if not any(result.status == ScanStatus.ERROR for result in self._results):
+            self.error_detail_label.grid_remove()
+            return
+        selection = self.tree.selection()
+        selected = self._result_by_row.get(selection[0]) if selection else None
+        if selected is not None and selected.status == ScanStatus.ERROR:
+            text = f"Unable to read {selected.path}\n{describe_read_error(selected.error_message)}"
+        else:
+            text = _ERROR_HINT
+        self.error_detail_label.configure(text=text)
+        self.error_detail_label.grid()
 
     def _sort_by(self, column: str) -> None:
         reverse = self._sort_reverse.get(column, False)

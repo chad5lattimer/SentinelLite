@@ -39,6 +39,7 @@ from storage import repository
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "FOLDER_ERROR_PREFIX",
     "ScanResult",
     "ScanSummary",
     "ScanMetadata",
@@ -49,6 +50,9 @@ __all__ = [
     "list_scans",
     "list_scans_for_directory",
 ]
+
+#: Starts the error message of a file whose folder could not be listed.
+FOLDER_ERROR_PREFIX = "Folder could not be read: "
 
 
 @dataclass(frozen=True)
@@ -132,7 +136,7 @@ def compare_to_baseline(
         for path in baseline_by_path.keys() - current_by_path.keys() - error_messages.keys():
             for parent in PurePosixPath(path).parents:
                 if str(parent) in unlisted_folders:
-                    error_messages[path] = f"Folder could not be read: {unlisted_folders[str(parent)]}"
+                    error_messages[path] = FOLDER_ERROR_PREFIX + unlisted_folders[str(parent)]
                     break
 
     all_paths = set(baseline_by_path) | set(current_by_path) | set(error_messages)

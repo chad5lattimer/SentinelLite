@@ -101,8 +101,9 @@ class MainWindow(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title(f"{APP_NAME} - {APP_DESCRIPTION}")
-        self.geometry("900x680")
-        self.minsize(760, 560)
+        # Fits a 768-pixel-high screen; the minimum keeps results rows visible.
+        self.geometry("900x700")
+        self.minsize(760, 640)
 
         self._directory: Path | None = None
         self._baseline: Baseline | None = None
@@ -194,15 +195,15 @@ class MainWindow(ctk.CTk):
 
         ctk.CTkLabel(
             section, text="Monitored Directory", font=ctk.CTkFont(size=15, weight="bold")
-        ).grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
+        ).grid(row=0, column=0, padx=16, pady=(8, 2), sticky="w")
 
         self.directory_value_label = ctk.CTkLabel(section, text="No folder selected.", anchor="w")
-        self.directory_value_label.grid(row=1, column=0, padx=16, pady=(0, 12), sticky="w")
+        self.directory_value_label.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="w")
 
         self.change_folder_button = ctk.CTkButton(
             section, text="Change Folder", command=self._on_change_folder
         )
-        self.change_folder_button.grid(row=1, column=1, padx=16, pady=(0, 12), sticky="e")
+        self.change_folder_button.grid(row=1, column=1, padx=16, pady=(0, 8), sticky="e")
 
     def _build_baseline_section(self) -> None:
         section = ctk.CTkFrame(self)
@@ -211,7 +212,7 @@ class MainWindow(ctk.CTk):
 
         ctk.CTkLabel(
             section, text="Baseline", font=ctk.CTkFont(size=15, weight="bold")
-        ).grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
+        ).grid(row=0, column=0, padx=16, pady=(8, 2), sticky="w")
 
         self.baseline_status_label = ctk.CTkLabel(
             section,
@@ -219,19 +220,19 @@ class MainWindow(ctk.CTk):
             anchor="w",
             justify="left",
         )
-        self.baseline_status_label.grid(row=1, column=0, padx=16, pady=(0, 12), sticky="w")
+        self.baseline_status_label.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="w")
 
         # Short explanation for users new to the concept (section 23).
         ctk.CTkLabel(
             section,
             text="A saved record of your files. Scans compare your files against it.",
             text_color=("gray40", "gray70"),
-        ).grid(row=0, column=0, padx=(90, 16), pady=(12, 4), sticky="w")
+        ).grid(row=0, column=0, padx=(90, 16), pady=(8, 2), sticky="w")
 
         self.create_baseline_button = ctk.CTkButton(
             section, text="Create Baseline", state="disabled", command=self._on_create_baseline
         )
-        self.create_baseline_button.grid(row=1, column=1, padx=16, pady=(0, 12), sticky="e")
+        self.create_baseline_button.grid(row=1, column=1, padx=16, pady=(0, 8), sticky="e")
 
     def _build_scan_section(self) -> None:
         section = ctk.CTkFrame(self)
@@ -240,20 +241,20 @@ class MainWindow(ctk.CTk):
 
         ctk.CTkLabel(
             section, text="Scan", font=ctk.CTkFont(size=15, weight="bold")
-        ).grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
+        ).grid(row=0, column=0, padx=16, pady=(8, 2), sticky="w")
 
         self.last_scan_label = ctk.CTkLabel(section, text="Last scan: never", anchor="w")
-        self.last_scan_label.grid(row=1, column=0, padx=16, pady=(0, 12), sticky="w")
+        self.last_scan_label.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="w")
 
         self.scan_now_button = ctk.CTkButton(
             section, text="Scan Now", state="disabled", command=self._on_scan_now
         )
-        self.scan_now_button.grid(row=1, column=2, padx=(0, 16), pady=(0, 12), sticky="e")
+        self.scan_now_button.grid(row=1, column=2, padx=(0, 16), pady=(0, 8), sticky="e")
 
         self.history_button = ctk.CTkButton(
             section, text="Scan History", state="disabled", command=self._on_scan_history
         )
-        self.history_button.grid(row=1, column=1, padx=(16, 8), pady=(0, 12), sticky="e")
+        self.history_button.grid(row=1, column=1, padx=(16, 8), pady=(0, 8), sticky="e")
 
     def _build_progress_section(self) -> None:
         section = ctk.CTkFrame(self)
@@ -361,8 +362,8 @@ class MainWindow(ctk.CTk):
     def _show_baseline_ready(self, baseline: Baseline) -> None:
         self.baseline_status_label.configure(
             text=(
-                "Status: Ready\n"
-                f"Created: {format_display_time(baseline.created_at)}\n"
+                "Status: Ready    "
+                f"Created: {format_display_time(baseline.created_at)}    "
                 f"Files: {baseline.file_count:,}"
             )
         )

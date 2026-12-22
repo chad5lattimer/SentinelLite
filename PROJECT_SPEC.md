@@ -682,6 +682,8 @@ C:\Example\file.txt
 The scan will continue with the remaining files.
 Technical details should be available in the log.
 
+Implementation status (2026-12-22 run 3): when a scan has errors, selecting a file marked ERROR shows the reason in plain language below the results table, for current and past scans. The original system message stays in the log and in the JSON export. The CSV export keeps the columns fixed in section 15.1, so it does not include the reason.
+
 19. Testing Requirements
 Use pytest.
 
