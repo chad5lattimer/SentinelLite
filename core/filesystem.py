@@ -22,6 +22,13 @@ Design decision -- symbolic links (PROJECT_SPEC.md section 8.2):
     This is documented rather than "explicitly determined to be safe", so
     per the spec the conservative default (do not follow) applies.
 
+Design decision -- long Windows paths:
+    Windows normally refuses paths longer than about 260 characters and says
+    they do not exist, which looks the same as a folder deleted mid-scan. Such
+    folders would be left out without any notice. The walk therefore uses the
+    extended-length form of the root (``\\\\?\\C:\\...``), which has no such
+    limit and also reaches names ending in a dot or a space.
+
 This module only enumerates and hashes files into FileRecord/FileError
 objects -- it has no baseline or comparison logic (that lives in
 core.baseline and core.scanner).
@@ -30,6 +37,7 @@ core.baseline and core.scanner).
 from __future__ import annotations
 
 import logging
+import ntpath
 import os
 from pathlib import Path
 from typing import Callable, Iterator
@@ -50,6 +58,16 @@ UNSUPPORTED_NAME_MESSAGE = "Its name contains characters that SentinelLite canno
 def _is_link(path: Path) -> bool:
     """Return True for a symbolic link or a Windows folder junction."""
     return path.is_symlink() or path.is_junction()
+
+
+def _extended_length_path(path: str) -> str:
+    """Return the Windows extended-length form of ``path``, which must be absolute."""
+    path = ntpath.normpath(path)
+    if path.startswith("\\\\?\\") or path.startswith("\\\\.\\"):
+        return path
+    if path.startswith("\\\\"):  # network share
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
 
 
 def _storable(relative_path: str) -> str:
@@ -131,9 +149,12 @@ def scan_directory(
             ``errors``.
         OSError: If ``root`` exists but cannot be listed.
     """
+    requested_root = root
     root = Path(root)
+    if os.name == "nt":
+        root = Path(_extended_length_path(os.path.abspath(root)))
     if not root.is_dir():
-        raise NotADirectoryError(f"Not a directory: {root}")
+        raise NotADirectoryError(f"Not a directory: {requested_root}")
 
     records: list[FileRecord] = []
     errors: list[FileError] = []

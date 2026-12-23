@@ -344,6 +344,8 @@ C:\Monitored
     └── settings.ini
 All files should be included by default.
 
+Implementation status (2026-12-23): on Windows, files and folders whose full path is longer than about 260 characters are now included. Windows reports such folders as missing, so they were previously left out without any notice in the app. A baseline made by an earlier version does not cover them; they appear as NEW until a new baseline is created.
+
 8.1 Directories
 Directories themselves do not need cryptographic hashes for the MVP.
 

@@ -154,6 +154,9 @@ and smoke-test the resulting `.exe` before distributing it.
   outside the monitored folder is included. A baseline made by an earlier
   version may contain files reached through a junction; those are reported
   as deleted until you create a new baseline.
+- Files with very long paths (over about 260 characters) are included. A
+  baseline made by an earlier version may lack them; those files are reported
+  as new until you create a new baseline.
 - The application requires no network connectivity and performs no
   telemetry.
 - The baseline is the trust reference: if an attacker can modify both the

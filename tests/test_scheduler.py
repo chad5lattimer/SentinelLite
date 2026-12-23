@@ -168,7 +168,10 @@ def test_run_scheduled_scan_detects_changes_and_writes_report(tmp_path):
     assert payload["scan_id"] == outcome.scan_id
     assert payload["summary"]["modified"] == 1
     with connect(db_path) as connection:
-        assert [scan.scan_id for scan in repository.list_scans(connection)] == [outcome.scan_id]
+        (scan,) = repository.list_scans(connection)
+    assert scan.scan_id == outcome.scan_id
+    # Like a report exported from the app, it carries the completion time.
+    assert payload["timestamp"] == scan.completed_at
 
 
 def test_run_scheduled_scan_continues_after_missing_folder(tmp_path):

@@ -10,10 +10,11 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+from pathlib import PureWindowsPath
 
 import pytest
 
-from core.filesystem import scan_directory
+from core.filesystem import _extended_length_path, scan_directory
 from core.models import FileError, FileRecord
 
 
@@ -94,7 +95,7 @@ def test_scan_directory_continues_after_unlistable_directory(tmp_path, monkeypat
 
     def fake_walk(root, onerror=None, **kwargs):
         if onerror is not None:
-            onerror(OSError(13, "Permission denied", str(tmp_path / "Blocked")))
+            onerror(OSError(13, "Permission denied", os.path.join(root, "Blocked")))
         yield from real_walk(root, onerror=onerror, **kwargs)
 
     monkeypatch.setattr(filesystem.os, "walk", fake_walk)
@@ -111,8 +112,9 @@ def _deny_listing(monkeypatch, denied, error_type=PermissionError):
     real_scandir = os.scandir
 
     def fake_scandir(path):
-        if os.fspath(path) == str(denied):
-            raise error_type(13, "denied", str(denied))
+        # On Windows the scan uses extended-length paths.
+        if os.fspath(path).removeprefix("\\\\?\\") == str(denied):
+            raise error_type(13, "denied", os.fspath(path))
         return real_scandir(path)
 
     monkeypatch.setattr(os, "scandir", fake_scandir)
@@ -249,3 +251,36 @@ def test_scan_directory_does_not_follow_real_junction(tmp_path):
 
     assert {record.path for record in records} == {"inside.txt"}
     assert errors == []
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("C:\\Users\\Me", "\\\\?\\C:\\Users\\Me"),
+        ("C:/Users/Me", "\\\\?\\C:\\Users\\Me"),
+        ("C:\\", "\\\\?\\C:\\"),
+        ("\\\\server\\share\\docs", "\\\\?\\UNC\\server\\share\\docs"),
+        ("\\\\?\\C:\\Users\\Me", "\\\\?\\C:\\Users\\Me"),
+    ],
+)
+def test_extended_length_path(path, expected):
+    result = _extended_length_path(path)
+
+    assert result == expected
+    # Stored paths are relative to the root, so the prefix must not leak in.
+    child = PureWindowsPath(result) / "sub" / "a.txt"
+    assert child.relative_to(PureWindowsPath(result)).as_posix() == "sub/a.txt"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="The path length limit exists only on Windows.")
+def test_scan_directory_includes_paths_beyond_the_windows_limit(tmp_path):
+    names = ["d" * 100] * 3
+    deep = _extended_length_path(str(tmp_path.joinpath(*names)))
+    os.makedirs(deep)
+    with open(os.path.join(deep, "deep.txt"), "wb") as file:
+        file.write(b"deep")
+
+    records, errors = scan_directory(tmp_path)
+
+    assert errors == []
+    assert [record.path for record in records] == ["/".join([*names, "deep.txt"])]

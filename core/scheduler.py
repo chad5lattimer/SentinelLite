@@ -256,13 +256,16 @@ def run_scheduled_scan(db_path: Path, exports_dir: Path) -> list[ScheduledScanOu
                     raise LookupError("no baseline found")
                 started_at = datetime.now(timezone.utc).isoformat()
                 results = run_scan(baseline)
-                scan_id = save_scan(connection, baseline.baseline_id, started_at, results)
+                completed_at = datetime.now(timezone.utc).isoformat()
+                scan_id = save_scan(
+                    connection, baseline.baseline_id, started_at, results, completed_at=completed_at
+                )
                 connection.commit()
                 report = export_json(
                     results,
-                    Path(exports_dir) / default_export_filename(scan_id, started_at, "json"),
+                    Path(exports_dir) / default_export_filename(scan_id, completed_at, "json"),
                     scan_id=scan_id,
-                    timestamp=started_at,
+                    timestamp=completed_at,
                     root_directory=root,
                 )
                 outcomes.append(ScheduledScanOutcome(root, scan_id, ScanSummary.from_results(results), report))

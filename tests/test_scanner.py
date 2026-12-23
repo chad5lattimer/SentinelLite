@@ -269,8 +269,8 @@ def test_files_in_unlistable_folder_are_errors_not_deleted(tmp_path, monkeypatch
     real_scandir = os.scandir
 
     def fake_scandir(path):
-        if os.fspath(path) == str(locked):
-            raise PermissionError(13, "denied", str(locked))
+        if os.fspath(path).removeprefix("\\\\?\\") == str(locked):  # extended-length on Windows
+            raise PermissionError(13, "denied", os.fspath(path))
         return real_scandir(path)
 
     monkeypatch.setattr(os, "scandir", fake_scandir)
