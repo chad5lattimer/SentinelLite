@@ -284,3 +284,27 @@ def test_scan_directory_includes_paths_beyond_the_windows_limit(tmp_path):
 
     assert errors == []
     assert [record.path for record in records] == ["/".join([*names, "deep.txt"])]
+
+
+def _make_folders(root) -> None:
+    _write(root / "top.txt", b"top")
+    for name in ("a", "b", "c"):
+        _write(root / name / "file.txt", b"content")
+
+
+def test_scan_directory_fails_when_root_disappears_mid_scan(tmp_path):
+    """A disconnected drive must not make unchecked files look deleted."""
+    root = tmp_path / "Monitored"
+    _make_folders(root)
+
+    with pytest.raises(NotADirectoryError):
+        scan_directory(root, progress_callback=lambda *_: root.exists() and root.rename(tmp_path / "away"))
+
+
+def test_scan_directory_fails_when_root_disappears_during_last_folder(tmp_path):
+    """No folder is left to list here, so only the check after the walk notices."""
+    root = tmp_path / "Monitored"
+    _write(root / "only.txt", b"content")
+
+    with pytest.raises(NotADirectoryError):
+        scan_directory(root, progress_callback=lambda *_: root.rename(tmp_path / "away"))

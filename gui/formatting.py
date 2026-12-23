@@ -50,6 +50,16 @@ def scan_outcome_text(summary: ScanSummary) -> str:
     return "✓ No Changes Detected"
 
 
+def describe_task_failure(error: Exception) -> str:
+    """Say in plain language why a scan or baseline could not be completed."""
+    if isinstance(error, NotADirectoryError):
+        return (
+            "The folder is not available. It may have been moved or deleted, or its "
+            "drive may be disconnected.\n\nMake sure the folder is there, then try again."
+        )
+    return "Check the application log for details."
+
+
 def describe_read_error(message: str | None) -> str:
     """Turn a scan result's stored error message into a plain-language reason.
 

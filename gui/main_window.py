@@ -50,7 +50,7 @@ from core.scanner import (
 )
 from core.scheduler import SETTINGS_FILENAME
 from gui import dialogs
-from gui.formatting import format_display_time, scan_outcome_text
+from gui.formatting import describe_task_failure, format_display_time, scan_outcome_text
 from gui.history_dialog import HistoryDialog
 from gui.results_view import ResultsView
 from gui.schedule_dialog import ScheduleDialog
@@ -328,12 +328,16 @@ class MainWindow(ctk.CTk):
         picker.
         """
         self._close_history_dialog()
-        self._directory = Path(directory).resolve()
+        resolved = Path(directory).resolve()
+        # Looked up before anything changes: if the database cannot be read,
+        # the window must not pair the new folder with the old one's baseline.
+        baseline = find_baseline_for_directory(self._connection, resolved)
+        self._directory = resolved
+        self._baseline = baseline
         self.directory_value_label.configure(text=str(self._directory))
         self.create_baseline_button.configure(state="normal")
         self.history_button.configure(state="normal")
 
-        self._baseline = find_baseline_for_directory(self._connection, self._directory)
         self.results_view.clear()
         self._clear_last_scan()
         self.last_scan_label.configure(text="Last scan: never")
@@ -437,7 +441,7 @@ class MainWindow(ctk.CTk):
             "Unable to Create Baseline",
             (
                 f"The application could not create a baseline for:\n\n{self._directory}\n\n"
-                "Check the application log for details."
+                f"{describe_task_failure(error)}"
             ),
         )
 
@@ -498,7 +502,7 @@ class MainWindow(ctk.CTk):
             "Scan Error",
             (
                 f"The application could not complete a scan of:\n\n{directory}\n\n"
-                "Check the application log for details."
+                f"{describe_task_failure(error)}"
             ),
         )
 

@@ -365,6 +365,8 @@ Implementation note (2026-12-22 run 4): a file whose name is not valid Unicode c
 
 Implementation note (2026-12-21): a subfolder that cannot be listed is reported as ERROR, and so are its baselined files (previously they were wrongly reported as DELETED). If the monitored folder itself cannot be listed, the scan or baseline fails with an error message. The "Baseline Created" dialog states how many files or folders could not be read.
 
+Implementation status (2026-12-23 run 2): if the monitored folder itself disappears during a scan (for example, its drive is unplugged), the scan or baseline now stops with a message saying the folder is not available, and nothing is saved. Previously the files not yet checked were reported as DELETED, and a baseline was saved without them.
+
 9. Baseline Creation
 When the user selects:
 

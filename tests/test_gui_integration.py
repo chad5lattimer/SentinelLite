@@ -1037,3 +1037,62 @@ def test_results_rows_stay_visible_at_the_minimum_window_size(tmp_path, gui_wind
 
     _x, y, _width, height = view.tree.bbox(second)
     assert y + height <= view.tree.winfo_height()
+
+
+def test_drive_lost_during_a_scan_is_explained_and_not_saved(tmp_path, gui_window, monkeypatch):
+    from core import filesystem
+    from core.scanner import list_scans
+    from gui import dialogs
+
+    monitored = tmp_path / "Monitored"
+    for name in ("a", "b"):
+        (monitored / name).mkdir(parents=True)
+        (monitored / name / "file.txt").write_text("content")
+
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    real_hash = filesystem.calculate_sha256
+
+    def hash_then_disconnect(path, **kwargs):
+        digest = real_hash(path, **kwargs)
+        monitored.rename(tmp_path / "away")
+        return digest
+
+    errors = []
+    monkeypatch.setattr(filesystem, "calculate_sha256", hash_then_disconnect)
+    monkeypatch.setattr(dialogs, "show_error", lambda _parent, title, message: errors.append((title, message)))
+    window._on_scan_now()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    assert window.status_label.cget("text") == "✕ Scan Error"
+    assert [title for title, _ in errors] == ["Scan Error"]
+    assert "drive may be disconnected" in errors[0][1]
+    assert window.results_view._results == []
+    assert list_scans(window._connection) == []
+
+
+def test_failed_baseline_lookup_keeps_the_previous_folder(tmp_path, gui_window, monkeypatch):
+    """The new folder must never be shown with the old folder's baseline."""
+    import sqlite3
+
+    from gui import main_window
+
+    first, second = tmp_path / "First", tmp_path / "Second"
+    first.mkdir()
+    second.mkdir()
+
+    window = gui_window
+    window._set_directory(first)
+
+    def fail(*_args):
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    monkeypatch.setattr(main_window, "find_baseline_for_directory", fail)
+    with pytest.raises(sqlite3.DatabaseError):
+        window._set_directory(second)
+
+    assert window._directory == first.resolve()
+    assert window.directory_value_label.cget("text") == str(first.resolve())

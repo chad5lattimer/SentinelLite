@@ -75,6 +75,16 @@ def _storable(relative_path: str) -> str:
     return relative_path.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+def _require_root(root: Path) -> None:
+    """Raise ``NotADirectoryError`` if the monitored folder is not there.
+
+    Also called during the walk: once a drive is unplugged or a network share
+    drops, everything on it looks deleted, although nothing was checked.
+    """
+    if not root.is_dir():
+        raise NotADirectoryError(f"Monitored folder is not available: {root}")
+
+
 def _iter_file_paths(root: Path, errors: list[FileError]) -> Iterator[Path]:
     """Yield every regular file under ``root``, recursively.
 
@@ -90,6 +100,7 @@ def _iter_file_paths(root: Path, errors: list[FileError]) -> Iterator[Path]:
         if error.filename is None or Path(error.filename) == root:
             raise error
         if isinstance(error, FileNotFoundError):
+            _require_root(root)
             return  # removed mid-scan: its files really are gone
         relative_path = _storable(Path(error.filename).relative_to(root).as_posix())
         errors.append(FileError(path=relative_path, message=str(error), is_directory=True))
@@ -143,10 +154,10 @@ def scan_directory(
               hold such a name, and one must not make the whole scan fail.
 
     Raises:
-        NotADirectoryError: If ``root`` does not exist or is not a
-            directory. This is a caller-configuration error, distinct from
-            a per-file read failure, so it is not swallowed into
-            ``errors``.
+        NotADirectoryError: If ``root`` does not exist, is not a
+            directory, or disappears before the scan ends (e.g. its drive
+            was disconnected). Partial results would report unchecked files
+            as deleted, so this is not swallowed into ``errors``.
         OSError: If ``root`` exists but cannot be listed.
     """
     requested_root = root
@@ -189,4 +200,5 @@ def scan_directory(
         if progress_callback is not None:
             progress_callback(processed, relative_path)
 
+    _require_root(root)
     return records, errors
