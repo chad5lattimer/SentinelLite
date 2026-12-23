@@ -113,7 +113,10 @@ def _execute(command: list[str], runner: Runner | None) -> "subprocess.Completed
             raise SchedulerError("Scheduled scanning requires Windows Task Scheduler.")
         runner = subprocess.run
     try:
-        return runner(command, capture_output=True, text=True, check=False)
+        # schtasks writes in the console's (OEM) code page, not the one Python
+        # assumes; without this, some localized messages cannot be decoded.
+        encoding = "oem" if sys.platform.startswith("win") else None
+        return runner(command, capture_output=True, text=True, encoding=encoding, errors="replace", check=False)
     except OSError as error:
         raise SchedulerError(f"Could not run schtasks: {error}") from error
 

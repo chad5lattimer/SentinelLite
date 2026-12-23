@@ -190,3 +190,27 @@ def test_main_scheduled_scan_flag_runs_headless_without_window(monkeypatch, tmp_
     monkeypatch.setattr(app, "MainWindow", no_window)
     monkeypatch.setattr(app, "run_headless_scheduled_scan", lambda: 0)
     assert app.main(["--scheduled-scan"]) == 0
+
+
+def _unwritable_log():
+    raise PermissionError(13, "Permission denied", "sentinellite.log")
+
+
+def test_main_explains_an_unusable_data_folder(monkeypatch):
+    monkeypatch.setattr(app, "configure_logging", _unwritable_log)
+    shown = []
+    monkeypatch.setattr(app.dialogs, "show_startup_error", lambda title, message: shown.append(message))
+
+    assert app.main([]) == 1
+    assert str(app.PATHS.data_dir) in shown[0]
+    assert "Errno" not in shown[0]
+    assert "application log" not in shown[0]  # there is none to check
+
+
+def test_scheduled_scan_with_an_unusable_data_folder_shows_no_dialog(monkeypatch):
+    monkeypatch.setattr(app, "configure_logging", _unwritable_log)
+    shown = []
+    monkeypatch.setattr(app.dialogs, "show_startup_error", lambda title, message: shown.append(message))
+
+    assert app.main(["--scheduled-scan"]) == 1
+    assert shown == []

@@ -579,9 +579,14 @@ class MainWindow(ctk.CTk):
         if self._last_scan_id is None or not self._last_scan_results:
             return
 
-        default_name = exporter.default_export_filename(
-            self._last_scan_id, self._last_scan_timestamp, file_type
-        )
+        # Taken before the save dialog opens: a running scan or baseline can
+        # finish while it is open and replace what is on display.
+        scan_id = self._last_scan_id
+        results = self._last_scan_results
+        timestamp = self._last_scan_timestamp
+        directory = self._baseline.root_directory if self._baseline else str(self._directory)
+
+        default_name = exporter.default_export_filename(scan_id, timestamp, file_type)
         destination = dialogs.choose_export_destination(
             self,
             file_type=file_type,
@@ -591,18 +596,15 @@ class MainWindow(ctk.CTk):
         if not destination:
             return
 
-        directory = self._baseline.root_directory if self._baseline else str(self._directory)
         try:
             if file_type == "csv":
-                exporter.export_csv(
-                    self._last_scan_results, Path(destination), timestamp=self._last_scan_timestamp
-                )
+                exporter.export_csv(results, Path(destination), timestamp=timestamp)
             else:
                 exporter.export_json(
-                    self._last_scan_results,
+                    results,
                     Path(destination),
-                    scan_id=self._last_scan_id,
-                    timestamp=self._last_scan_timestamp,
+                    scan_id=scan_id,
+                    timestamp=timestamp,
                     root_directory=directory,
                 )
         except OSError as error:

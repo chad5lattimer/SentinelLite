@@ -308,3 +308,26 @@ def test_scan_directory_fails_when_root_disappears_during_last_folder(tmp_path):
 
     with pytest.raises(NotADirectoryError):
         scan_directory(root, progress_callback=lambda *_: root.rename(tmp_path / "away"))
+
+
+def test_scan_directory_continues_when_a_file_cannot_be_examined(tmp_path, monkeypatch):
+    """Finding out whether a file is a link can itself fail, e.g. on a damaged disk."""
+    _write(tmp_path / "readable.txt", b"ok")
+    _write(tmp_path / "damaged.txt", b"data")
+    real_lstat, real_stat = os.lstat, os.stat
+
+    def failing(real):
+        def call(path, *args, **kwargs):
+            if str(path).endswith("damaged.txt"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return real(path, *args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(os, "lstat", failing(real_lstat))
+    monkeypatch.setattr(os, "stat", failing(real_stat))
+
+    records, errors = scan_directory(tmp_path)
+
+    assert [record.path for record in records] == ["readable.txt"]
+    assert [error.path for error in errors] == ["damaged.txt"]

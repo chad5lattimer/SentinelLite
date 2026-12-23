@@ -1096,3 +1096,42 @@ def test_failed_baseline_lookup_keeps_the_previous_folder(tmp_path, gui_window, 
 
     assert window._directory == first.resolve()
     assert window.directory_value_label.cget("text") == str(first.resolve())
+
+
+def test_export_keeps_the_chosen_scan_when_another_finishes_meanwhile(tmp_path, gui_window, monkeypatch):
+    """A running scan can finish while the save dialog is open."""
+    import json
+
+    from core.models import ScanStatus
+    from core.scanner import ScanResult
+    from gui import dialogs
+
+    window = gui_window
+    window._set_directory(tmp_path)
+    window._last_scan_id = 1
+    window._last_scan_results = [ScanResult(path="first.txt", status=ScanStatus.NEW)]
+    window._last_scan_timestamp = "2026-12-01T00:00:00+00:00"
+    destination = tmp_path / "results.json"
+
+    def finish_other_scan(*_args, **_kwargs):
+        window._last_scan_id = 2
+        window._last_scan_results = [ScanResult(path="second.txt", status=ScanStatus.NEW)]
+        window._last_scan_timestamp = "2026-12-02T00:00:00+00:00"
+        return str(destination)
+
+    monkeypatch.setattr(dialogs, "choose_export_destination", finish_other_scan)
+    window._on_export_json()
+
+    exported = json.loads(destination.read_text(encoding="utf-8"))
+    assert exported["scan_id"] == 1
+    assert exported["timestamp"].startswith("2026-12-01")
+    assert [row["path"] for row in exported["results"]] == ["first.txt"]
+
+
+def test_outcome_text_reports_changes_even_when_there_are_errors():
+    pytest.importorskip("tkinter")
+    from core.scanner import ScanSummary
+    from gui.formatting import scan_outcome_text
+
+    assert scan_outcome_text(ScanSummary(modified=1, errors=1)) == "⚠ Changes Detected, With Errors"
+    assert scan_outcome_text(ScanSummary(unchanged=1, errors=1)) == "⚠ Scan Completed With Errors"

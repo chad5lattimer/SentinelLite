@@ -285,3 +285,14 @@ def test_apply_schedule_failure_does_not_persist(tmp_path):
     with pytest.raises(SchedulerError, match="Access is denied"):
         scheduler.apply_schedule(scheduler.ScheduleSettings(True), path, runner=runner)
     assert not path.exists()
+
+
+def test_schtasks_output_that_cannot_be_decoded_does_not_fail():
+    """Windows reports in its own language and code page, which may not match Python's."""
+    script = "import sys; sys.stderr.buffer.write(b'ung\\x81ltig \\xff'); sys.exit(1)"
+
+    def runner(_command, **kwargs):
+        return subprocess.run([sys.executable, "-c", script], **kwargs)
+
+    with pytest.raises(SchedulerError, match="ung"):
+        install_schedule(ScheduleConfig(), runner=runner)

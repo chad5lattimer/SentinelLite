@@ -56,8 +56,13 @@ UNSUPPORTED_NAME_MESSAGE = "Its name contains characters that SentinelLite canno
 
 
 def _is_link(path: Path) -> bool:
-    """Return True for a symbolic link or a Windows folder junction."""
-    return path.is_symlink() or path.is_junction()
+    """Return True for a symbolic link or a Windows folder junction.
+
+    A path that cannot be examined counts as no link, so that reading it then
+    fails and is recorded as an error. ``Path.is_symlink`` is not used because
+    in Python 3.12 it raises instead, which would end the whole scan.
+    """
+    return os.path.islink(path) or path.is_junction()
 
 
 def _extended_length_path(path: str) -> str:

@@ -68,6 +68,20 @@ def _report_startup_failure(error: Exception) -> None:
         logger.exception("Failed to show the startup error dialog.")
 
 
+def _report_unusable_data_folder(error: OSError) -> None:
+    """Tell the user that the log cannot be written, so there is no log to refer to."""
+    message = (
+        "SentinelLite could not write to its data folder:\n\n"
+        f"{PATHS.data_dir}\n\n"
+        "The disk may be full, or you may not have permission to change this folder.\n\n"
+        f"The system reported: {error.strerror or 'unknown error'}"
+    )
+    try:
+        dialogs.show_startup_error(f"{APP_NAME} Could Not Start", message)
+    except Exception:
+        logger.exception("Failed to show the startup error dialog.")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Configure logging, build the main window, and run the GUI event loop.
 
@@ -78,11 +92,18 @@ def main(argv: list[str] | None = None) -> int:
     application could not start).
     """
     args = sys.argv[1:] if argv is None else argv
-    log_file = configure_logging()
+    scheduled = "--scheduled-scan" in args
+    try:
+        log_file = configure_logging()
+    except OSError as error:
+        # Nothing can be logged. An unattended scan must not wait on a dialog.
+        if not scheduled:
+            _report_unusable_data_folder(error)
+        return 1
     logger.info("%s v%s starting up.", APP_NAME, APP_VERSION)
     logger.debug("Log file: %s", log_file)
 
-    if "--scheduled-scan" in args:
+    if scheduled:
         return run_headless_scheduled_scan()
 
     try:

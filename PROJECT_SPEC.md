@@ -361,6 +361,8 @@ Implementation status (2026-12-22 run 4): neither symbolic links nor Windows fol
 8.3 Permission Errors
 Permission errors must not terminate the entire scan.
 
+Implementation status (2026-12-23 run 3): a file that cannot even be examined (for example on a damaged disk) is now reported as ERROR. With Python 3.12 it previously ended the whole scan.
+
 Implementation note (2026-12-22 run 4): a file whose name is not valid Unicode cannot be stored, so it is reported as ERROR with the name escaped. Previously one such file made every baseline or scan of the folder fail.
 
 Implementation note (2026-12-21): a subfolder that cannot be listed is reported as ERROR, and so are its baselined files (previously they were wrongly reported as DELETED). If the monitored folder itself cannot be listed, the scan or baseline fails with an error message. The "Baseline Created" dialog states how many files or folders could not be read.
@@ -694,6 +696,8 @@ Implementation status (2026-12-22 run 3): when a scan has errors, selecting a fi
 
 Implementation status (2026-12-22 run 5): at startup, a database that is locked or cannot be opened is no longer reported as damaged. The message now says so and suggests trying again; only a file that really is damaged gets the advice to restore it or start fresh.
 
+Implementation status (2026-12-23 run 3): if the data folder or log file cannot be written at startup, the app now says so in plain language instead of failing with a Python traceback. A scheduled scan in that situation exits with an error code and shows no window.
+
 19. Testing Requirements
 Use pytest.
 
@@ -852,6 +856,9 @@ Scan completed, changes found
 ⚠ Changes Detected
 Scan completed with errors
 ⚠ Scan Completed With Errors
+
+Implementation status (2026-12-23 run 3): a scan with both changes and errors now shows "⚠ Changes Detected, With Errors". Previously only the errors were named, which hid the changes.
+
 Fatal application error
 The application encountered an unexpected error.
 

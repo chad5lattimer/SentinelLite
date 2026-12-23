@@ -20,7 +20,7 @@ from gui.formatting import format_display_time, scan_outcome_text
 
 _COLUMNS: tuple[tuple[str, str, int], ...] = (
     ("completed", "Scanned", 170),
-    ("outcome", "Result", 220),
+    ("outcome", "Result", 250),
     ("modified", "Modified", 75),
     ("new", "New", 75),
     ("deleted", "Deleted", 75),
@@ -42,7 +42,7 @@ class HistoryDialog(ctk.CTkToplevel):
     ) -> None:
         super().__init__(parent)
         self.title("Scan History")
-        self.geometry("840x380")
+        self.geometry("870x380")
         self.minsize(640, 280)
         self._on_view = on_view
         self._scans = {str(scan.scan_id): scan for scan in scans}

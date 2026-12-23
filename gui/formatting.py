@@ -43,9 +43,14 @@ def format_display_time(iso_timestamp: str) -> str:
 
 def scan_outcome_text(summary: ScanSummary) -> str:
     """Return the completed-scan status wording from PROJECT_SPEC.md section 24."""
+    changed = summary.modified or summary.new or summary.deleted
+    if changed and summary.errors:
+        # Naming only the errors would hide the changes, e.g. in a folder
+        # where one file is always locked.
+        return "⚠ Changes Detected, With Errors"
     if summary.errors:
         return "⚠ Scan Completed With Errors"
-    if summary.modified or summary.new or summary.deleted:
+    if changed:
         return "⚠ Changes Detected"
     return "✓ No Changes Detected"
 
