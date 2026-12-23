@@ -41,6 +41,12 @@ def format_display_time(iso_timestamp: str) -> str:
     return parsed.strftime("%b %d, %Y %I:%M %p")
 
 
+def format_duration(seconds: float) -> str:
+    """Render a duration in whole seconds, e.g. "12 s" or "2 min 5 s"."""
+    minutes, remaining = divmod(int(seconds), 60)
+    return f"{minutes} min {remaining} s" if minutes else f"{remaining} s"
+
+
 def scan_outcome_text(summary: ScanSummary) -> str:
     """Return the completed-scan status wording from PROJECT_SPEC.md section 24."""
     changed = summary.modified or summary.new or summary.deleted

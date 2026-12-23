@@ -14,6 +14,7 @@ from pathlib import PureWindowsPath
 
 import pytest
 
+from core import filesystem
 from core.filesystem import _extended_length_path, scan_directory
 from core.models import FileError, FileRecord
 
@@ -208,7 +209,17 @@ def test_scan_directory_reports_progress(tmp_path):
     progress_calls = []
     scan_directory(tmp_path, progress_callback=lambda count, path: progress_calls.append((count, path)))
 
-    assert [count for count, _path in progress_calls] == [1, 2]
+    assert [count for count, _path in progress_calls] == [0, 1]
+
+
+def test_progress_names_a_file_before_it_is_read(tmp_path, monkeypatch):
+    """A large file must be named while it is being hashed, not afterwards."""
+    (tmp_path / "big.iso").write_text("x")
+    events = []
+    monkeypatch.setattr(filesystem, "calculate_sha256", lambda path: events.append("hashed") or "0" * 64)
+    scan_directory(tmp_path, progress_callback=lambda count, path: events.append((count, path)))
+
+    assert events == [(0, "big.iso"), "hashed"]
 
 
 def test_scan_directory_rejects_non_directory(tmp_path):

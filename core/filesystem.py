@@ -47,8 +47,8 @@ from core.models import FileError, FileRecord
 
 logger = logging.getLogger(__name__)
 
-#: Optional callback invoked after each file is processed:
-#: (files_processed_so_far, current_relative_path) -> None.
+#: Optional callback invoked just before each file is read:
+#: (files_already_processed, relative_path_about_to_be_read) -> None.
 ProgressCallback = Callable[[int, str], None]
 
 #: Recorded for a file whose name is not valid Unicode (see ``scan_directory``).
@@ -137,9 +137,11 @@ def scan_directory(
 
     Args:
         root: Directory to scan. Must exist and be a directory.
-        progress_callback: Optional callback invoked after each file is
-            processed, receiving the running count and the file's path
-            relative to ``root``. Intended for GUI progress display
+        progress_callback: Optional callback invoked just before each file
+            is read, receiving the number of files already processed and the
+            path, relative to ``root``, of the one about to be read. Calling
+            it first means that a large file is named while it is being
+            hashed, not once it is done. Intended for GUI progress display
             (PROJECT_SPEC.md section 13); this module has no GUI
             dependency itself.
         chunk_size: Optional override for the hashing chunk size, in bytes.
@@ -181,6 +183,9 @@ def scan_directory(
     for file_path in _iter_file_paths(root, errors):
         original_path = file_path.relative_to(root).as_posix()
         relative_path = _storable(original_path)
+        if progress_callback is not None:
+            progress_callback(processed, relative_path)
+
         if relative_path != original_path:
             logger.warning("Cannot check file with an unsupported name: %s", relative_path)
             errors.append(FileError(path=relative_path, message=UNSUPPORTED_NAME_MESSAGE))
@@ -202,8 +207,6 @@ def scan_directory(
                 )
 
         processed += 1
-        if progress_callback is not None:
-            progress_callback(processed, relative_path)
 
     _require_root(root)
     return records, errors

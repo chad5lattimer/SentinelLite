@@ -559,6 +559,8 @@ The application must never appear frozen during normal scanning.
 
 Implementation status (2026-12-22 run 2): scans show "Files processed: 742 / 1,284" and a filling bar, measured against the baseline's file count. If new files push the count past that total, the bar switches to a plain activity animation. Creating a baseline has no known total, so it shows a running count only. The worker thread now sends all updates through a queue and never calls Tk.
 
+Implementation status (2026-12-23 run 4): "Current file" now names the file being read. Previously it named one already finished, so a very large file left the window showing the wrong name with nothing moving. A file that takes 2 seconds or longer also shows its elapsed time, e.g. "Current file: backup.iso (12 s)".
+
 14. Storage
 SQLite is preferred for scan history.
 
@@ -775,6 +777,8 @@ Implementation status (2026-11-11): backend done -- core/scheduler.py builds and
 Implementation status (2026-11-11 run 5): GUI done -- a "Scheduled Scans" header button opens gui/schedule_dialog.py (enable checkbox, Daily/Weekly frequency, time accepting "02:00 AM" or "14:00", Save Schedule). Saving calls core.scheduler.apply_schedule, which installs or removes the task and persists the choice to schedule.json in the app data dir; errors (e.g. Access is denied) show a dialog and never touch the core scan path. Section 20 is complete; only a manual check of schtasks on real Windows remains.
 
 Verification (2026-11-12): the full suite, including all GUI tests and the three Scheduled Scans dialog tests, was run for the first time with Tk under Xvfb on Linux: 154 passed, 4 skipped (permission-bit tests that cannot run as root). A rendered screenshot of the dialog matches the layout above. The only check still outstanding is a real schtasks install on Windows.
+
+Implementation status (2026-12-23 run 4): schtasks is now started without a console window and without passing on the app's standard input, which can be invalid in the packaged (windowed) app. Not yet tried on Windows.
 
 21. Packaging
 Use PyInstaller.

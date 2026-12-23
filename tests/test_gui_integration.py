@@ -861,10 +861,46 @@ def test_scan_progress_shows_count_out_of_baseline_total(tmp_path, gui_window):
     assert window.progress_bar.get() == pytest.approx(0.75)
 
     # More files than the baseline had: the total is no longer meaningful.
-    window._update_progress(5, "new.txt", 4)
-    assert "Files processed: 5\n" in window.progress_detail_label.cget("text")
+    window._update_progress(4, "new.txt", 4)
+    assert "Files processed: 4\n" in window.progress_detail_label.cget("text")
     assert window.progress_bar.cget("mode") == "indeterminate"
     _pump_until(window, lambda: not window._scan_in_progress)
+
+
+def test_slow_file_is_named_with_its_elapsed_time(tmp_path, gui_window, monkeypatch):
+    """Section 13: hashing one very large file must not look like a freeze."""
+    import threading
+
+    from core import filesystem
+    from gui import main_window
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "big.iso").write_text("x")
+    release = threading.Event()
+    monkeypatch.setattr(main_window, "_SLOW_FILE_SECONDS", 0.2)
+    monkeypatch.setattr(filesystem, "calculate_sha256", lambda path: release.wait(20) and "0" * 64)
+
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    try:
+        _pump_until(
+            window,
+            lambda: window.progress_detail_label.cget("text")
+            == "Files processed: 0\nCurrent file: big.iso (0 s)",
+            timeout=5,
+        )
+    finally:
+        release.set()
+        _pump_until(window, lambda: not window._scan_in_progress)
+
+
+def test_format_duration():
+    from gui.formatting import format_duration
+
+    assert format_duration(12.9) == "12 s"
+    assert format_duration(125) == "2 min 5 s"
 
 
 def test_closing_the_window_during_a_scan_is_clean(tmp_path, monkeypatch):

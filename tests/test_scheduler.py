@@ -98,6 +98,9 @@ def test_install_schedule_runs_create_command():
     (command, kwargs), = runner.calls
     assert command[1] == "/Create"
     assert kwargs["capture_output"] is True
+    # A windowed build has no usable standard input to pass on.
+    assert kwargs["stdin"] is subprocess.DEVNULL
+    assert kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def test_install_schedule_failure_raises_with_message():
