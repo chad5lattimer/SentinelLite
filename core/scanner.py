@@ -97,6 +97,17 @@ class ScanSummary:
             errors=counts[ScanStatus.ERROR],
         )
 
+    @classmethod
+    def from_metadata(cls, scan: repository.ScanMetadata) -> "ScanSummary":
+        """Return the counts stored with a saved scan, without loading its results."""
+        return cls(
+            modified=scan.modified_count,
+            new=scan.new_count,
+            deleted=scan.deleted_count,
+            unchanged=scan.unchanged_count,
+            errors=scan.error_count,
+        )
+
 
 #: Re-exported for convenience; see ``storage.repository.ScanMetadata``.
 ScanMetadata = repository.ScanMetadata

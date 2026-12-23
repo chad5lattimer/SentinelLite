@@ -93,13 +93,7 @@ class HistoryDialog(ctk.CTkToplevel):
         scrollbar.grid(row=0, column=1, sticky="ns")
 
         for scan in scans:
-            summary = ScanSummary(
-                modified=scan.modified_count,
-                new=scan.new_count,
-                deleted=scan.deleted_count,
-                unchanged=scan.unchanged_count,
-                errors=scan.error_count,
-            )
+            summary = ScanSummary.from_metadata(scan)
             self.tree.insert(
                 "",
                 "end",

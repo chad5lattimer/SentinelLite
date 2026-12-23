@@ -736,6 +736,28 @@ def test_reselecting_a_folder_shows_its_last_saved_scan(tmp_path, gui_window):
     assert window.last_scan_label.cget("text") == after_scan
 
 
+def test_selecting_a_folder_shows_what_a_scheduled_scan_found(tmp_path, gui_window):
+    """Changes found by an unattended scan must not show only as "Baseline Ready"."""
+    from core.scheduler import run_scheduled_scan
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "a.txt").write_text("before")
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    run_scheduled_scan(window._db_path, tmp_path / "exports")
+    window._set_directory(monitored)
+    assert window.last_scan_label.cget("text").endswith("✓ No Changes Detected")
+
+    (monitored / "a.txt").write_text("after")
+    run_scheduled_scan(window._db_path, tmp_path / "exports")
+    window._set_directory(monitored)
+    assert window.last_scan_label.cget("text").endswith("⚠ Changes Detected")
+
+
 def test_scan_history_reopens_and_exports_a_past_scan(tmp_path, gui_window, monkeypatch):
     """Section 31: past scans can be browsed, reopened and exported."""
     import json

@@ -780,6 +780,8 @@ Verification (2026-11-12): the full suite, including all GUI tests and the three
 
 Implementation status (2026-12-23 run 4): schtasks is now started without a console window and without passing on the app's standard input, which can be invalid in the packaged (windowed) app. Not yet tried on Windows.
 
+Implementation status (2026-12-23 run 5): the "Last scan" line now also says what that scan found, e.g. "⚠ Changes Detected". Previously, after a scheduled scan found changes, selecting the folder showed only the scan's time and "Baseline Ready"; the changes appeared only in Scan History or the JSON report.
+
 21. Packaging
 Use PyInstaller.
 

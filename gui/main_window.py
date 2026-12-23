@@ -267,8 +267,10 @@ class MainWindow(ctk.CTk):
         )
         self.scan_now_button.grid(row=1, column=2, padx=(0, 16), pady=(0, 8), sticky="e")
 
+        # Narrower than the default, to leave room for the last scan's result
+        # when the window is at its minimum width.
         self.history_button = ctk.CTkButton(
-            section, text="Scan History", state="disabled", command=self._on_scan_history
+            section, text="Scan History", width=100, state="disabled", command=self._on_scan_history
         )
         self.history_button.grid(row=1, column=1, padx=(16, 8), pady=(0, 8), sticky="e")
 
@@ -371,13 +373,22 @@ class MainWindow(ctk.CTk):
             self.status_label.configure(text="No baseline exists. Create a baseline before scanning.")
 
     def _show_last_saved_scan(self, baseline: Baseline) -> None:
-        """Show when ``baseline`` was last scanned, including in earlier sessions."""
+        """Show when ``baseline`` was last scanned and what that scan found.
+
+        It may have run in an earlier session or as an unattended scheduled
+        scan, so this can be the first the user hears of its result.
+        """
         history = list_scans(self._connection, baseline_id=baseline.baseline_id)
         if history:
             latest = history[0]
-            self.last_scan_label.configure(
-                text=f"Last scan: {format_display_time(latest.completed_at or latest.started_at)}"
+            self._show_last_scan(
+                latest.completed_at or latest.started_at, ScanSummary.from_metadata(latest)
             )
+
+    def _show_last_scan(self, timestamp: str, summary: ScanSummary) -> None:
+        self.last_scan_label.configure(
+            text=f"Last scan: {format_display_time(timestamp)}    {scan_outcome_text(summary)}"
+        )
 
     def _show_baseline_ready(self, baseline: Baseline) -> None:
         self.baseline_status_label.configure(
@@ -495,9 +506,9 @@ class MainWindow(ctk.CTk):
 
     def _on_scan_complete(self, outcome: tuple[list[ScanResult], str, int]) -> None:
         results, completed_at, scan_id = outcome
-        display_time = format_display_time(completed_at)
-        self.results_view.set_results(results, timestamp=display_time)
-        self.last_scan_label.configure(text=f"Last scan: {display_time}")
+        summary = ScanSummary.from_results(results)
+        self.results_view.set_results(results, timestamp=format_display_time(completed_at))
+        self._show_last_scan(completed_at, summary)
 
         # Kept so "Export CSV"/"Export JSON" can re-serialize this exact
         # scan (section 15) without re-running it.
@@ -505,7 +516,7 @@ class MainWindow(ctk.CTk):
         self._last_scan_results = results
         self._last_scan_timestamp = completed_at
 
-        self.status_label.configure(text=scan_outcome_text(ScanSummary.from_results(results)))
+        self.status_label.configure(text=scan_outcome_text(summary))
 
     def _on_scan_error(self, error: Exception) -> None:
         directory = self._baseline.root_directory if self._baseline else "the monitored directory"
