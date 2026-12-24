@@ -1193,3 +1193,36 @@ def test_outcome_text_reports_changes_even_when_there_are_errors():
 
     assert scan_outcome_text(ScanSummary(modified=1, errors=1)) == "⚠ Changes Detected, With Errors"
     assert scan_outcome_text(ScanSummary(unchanged=1, errors=1)) == "⚠ Scan Completed With Errors"
+
+
+def test_tables_follow_the_display_scale(tmp_path, gui_window):
+    """ttk ignores the display scale that enlarges the rest of the window."""
+    import customtkinter as ctk
+    from tkinter import font, ttk
+
+    def sizes(tree):
+        style = ttk.Style(tree)
+        name = tree.cget("style")
+        text = style.lookup(name, "font")
+        return (
+            int(style.lookup(name, "rowheight")),
+            -int(tree.tk.splitlist(text)[1]),  # negative means pixels
+            tree.column(tree["columns"][0], "width"),
+            font.Font(root=tree, font=text).metrics("linespace"),
+        )
+
+    window = gui_window
+    window._set_directory(tmp_path)
+    tree = window.results_view.tree
+    row, text, _, _ = sizes(tree)
+    tree.column("status", width=100)  # as if the user had resized it
+    try:
+        ctk.set_widget_scaling(2)
+        assert sizes(tree)[:3] == (2 * row, 2 * text, 200)
+        assert sizes(tree)[3] <= 2 * row
+        # A window opened while the scale is already 200%.
+        history_tree = window._on_scan_history().tree
+        assert sizes(history_tree)[:3] == (2 * row, 2 * text, 2 * 170)
+    finally:
+        ctk.set_widget_scaling(1)
+    assert sizes(tree)[:3] == (row, text, 100)

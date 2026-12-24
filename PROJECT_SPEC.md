@@ -533,6 +533,9 @@ New
 Deleted
 Unchanged
 Errors
+
+Implementation status (2026-12-24): the results and scan history tables now follow the Windows display scale. Previously only the rest of the window did, so at 200% the table text was half the size of everything around it. Checked by simulating the scale on Linux, not yet on Windows.
+
 13. Progress Handling
 Scanning potentially large directories may take time.
 

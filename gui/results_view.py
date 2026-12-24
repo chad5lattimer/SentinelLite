@@ -4,15 +4,10 @@ Displays summary statistics and a sortable/filterable table of per-file
 scan results. This is pure presentation -- it receives already-computed
 ``core.scanner.ScanResult`` objects and performs no hashing or comparison
 logic itself (PROJECT_SPEC.md section 5).
-
-The table uses ``tkinter.ttk.Treeview`` rather than a CustomTkinter widget:
-CustomTkinter has no built-in table widget, and Treeview embeds cleanly
-inside a CTk layout.
 """
 
 from __future__ import annotations
 
-from tkinter import ttk
 from typing import Iterable
 
 import customtkinter as ctk
@@ -20,6 +15,7 @@ import customtkinter as ctk
 from core.models import ScanStatus
 from core.scanner import ScanResult, ScanSummary
 from gui.formatting import describe_read_error
+from gui.table import ScaledTable
 
 #: Filter options, per PROJECT_SPEC.md section 12.
 FILTER_OPTIONS: tuple[str, ...] = ("All", "Modified", "New", "Deleted", "Unchanged", "Errors")
@@ -132,35 +128,15 @@ class ResultsView(ctk.CTkFrame):
             self._on_export_json()
 
     def _build_table(self) -> None:
-        table_frame = ctk.CTkFrame(self, fg_color="transparent")
-        table_frame.grid(row=2, column=0, sticky="nsew", padx=4, pady=(0, 4))
-        table_frame.grid_columnconfigure(0, weight=1)
-        table_frame.grid_rowconfigure(0, weight=1)
-
-        style = ttk.Style()
-        try:
-            style.theme_use("clam")
-        except Exception:  # pragma: no cover - theme availability is platform-specific
-            pass
-        style.configure("SentinelLite.Treeview", rowheight=24)
-
-        self.tree = ttk.Treeview(
-            table_frame,
-            columns=_COLUMNS,
-            show="headings",
-            selectmode="browse",
-            style="SentinelLite.Treeview",
+        table = ScaledTable(
+            self, [(column, _HEADINGS[column], _COLUMN_WIDTHS[column]) for column in _COLUMNS]
         )
+        table.grid(row=2, column=0, sticky="nsew", padx=4, pady=(0, 4))
+
+        self.tree = table.tree
         self.tree.bind("<<TreeviewSelect>>", lambda _event: self._update_error_detail())
         for column in _COLUMNS:
-            self.tree.heading(column, text=_HEADINGS[column], command=lambda c=column: self._sort_by(c))
-            self.tree.column(column, width=_COLUMN_WIDTHS[column], anchor="w")
-
-        scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scrollbar.set)
-
-        self.tree.grid(row=0, column=0, sticky="nsew")
-        scrollbar.grid(row=0, column=1, sticky="ns")
+            self.tree.heading(column, command=lambda c=column: self._sort_by(c))
 
         self.tree.tag_configure("modified", foreground="#d97706")
         self.tree.tag_configure("new", foreground="#2563eb")

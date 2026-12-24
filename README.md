@@ -87,8 +87,8 @@ sentinellite/
 ├── storage/              # SQLite database + repository layer
 ├── gui/                 # CustomTkinter GUI (presentation only): main_window,
 │                          results_view (table + filters), history_dialog
-│                          (past scans), schedule_dialog, dialogs (folder
-│                          picker, confirmations, error/info boxes)
+│                          (past scans), table (shared by both), schedule_dialog,
+│                          dialogs (folder picker, confirmations, error/info boxes)
 ├── reports/              # CSV/JSON export (reports/exporter.py)
 ├── tests/               # pytest test suite
 ├── status/               # Per-run development status reports

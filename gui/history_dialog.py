@@ -10,13 +10,13 @@ never touches the database.
 
 from __future__ import annotations
 
-from tkinter import ttk
 from typing import Callable, Sequence
 
 import customtkinter as ctk
 
 from core.scanner import ScanMetadata, ScanSummary
 from gui.formatting import format_display_time, scan_outcome_text
+from gui.table import ScaledTable
 
 _COLUMNS: tuple[tuple[str, str, int], ...] = (
     ("completed", "Scanned", 170),
@@ -72,25 +72,9 @@ class HistoryDialog(ctk.CTkToplevel):
         self.transient(parent)
 
     def _build_table(self, scans: Sequence[ScanMetadata]) -> None:
-        frame = ctk.CTkFrame(self, fg_color="transparent")
-        frame.grid(row=2, column=0, padx=16, sticky="nsew")
-        frame.grid_columnconfigure(0, weight=1)
-        frame.grid_rowconfigure(0, weight=1)
-
-        self.tree = ttk.Treeview(
-            frame,
-            columns=[key for key, _, _ in _COLUMNS],
-            show="headings",
-            selectmode="browse",
-            style="SentinelLite.Treeview",
-        )
-        for key, heading, width in _COLUMNS:
-            self.tree.heading(key, text=heading)
-            self.tree.column(key, width=width, anchor="w")
-        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scrollbar.set)
-        self.tree.grid(row=0, column=0, sticky="nsew")
-        scrollbar.grid(row=0, column=1, sticky="ns")
+        table = ScaledTable(self, _COLUMNS)
+        table.grid(row=2, column=0, padx=16, sticky="nsew")
+        self.tree = table.tree
 
         for scan in scans:
             summary = ScanSummary.from_metadata(scan)
