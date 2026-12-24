@@ -430,6 +430,9 @@ CURRENT = NO
 BASELINE = YES
 
 → DELETED
+
+Implementation status (2026-12-24 run 2): this now also covers a file deleted while the scan is running, after its folder was listed but before it was read. Previously such a file was reported as ERROR. A file that was not in the baseline and disappears during the scan, such as a temporary file, is left out of the results.
+
 10.3 Modified File
 Both exist but SHA-256 hashes differ.
 

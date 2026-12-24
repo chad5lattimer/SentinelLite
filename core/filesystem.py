@@ -90,6 +90,21 @@ def _require_root(root: Path) -> None:
         raise NotADirectoryError(f"Monitored folder is not available: {root}")
 
 
+def _is_gone(path: Path) -> bool:
+    """Return True only if ``path`` certainly no longer exists.
+
+    ``os.path.exists`` will not do: it also returns False when the path merely
+    cannot be examined.
+    """
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _iter_file_paths(root: Path, errors: list[FileError]) -> Iterator[Path]:
     """Yield every regular file under ``root``, recursively.
 
@@ -153,9 +168,10 @@ def scan_directory(
               successfully hashed, with ``path`` relative to ``root``
               using forward slashes.
             - ``errors``: a ``FileError`` for every file that could not be
-              read (e.g. permission denied, removed mid-scan) and every
+              read (e.g. permission denied) and every
               subdirectory that could not be listed (``is_directory``), in
               the same relative-path form. These do not stop the scan.
+              A file or folder deleted mid-scan is in neither list.
               A file whose name is not valid Unicode is also listed, with
               the name escaped: neither the database nor the exports can
               hold such a name, and one must not make the whole scan fail.
@@ -194,8 +210,14 @@ def scan_directory(
                 stat_result = file_path.stat()
                 digest = calculate_sha256(file_path, **hash_kwargs)
             except OSError as error:
-                logger.warning("Could not read file %s: %s", file_path, error)
-                errors.append(FileError(path=relative_path, message=str(error)))
+                if isinstance(error, FileNotFoundError) and _is_gone(file_path):
+                    _require_root(root)
+                    # Deleted since its folder was listed. Left out like any
+                    # other missing file, so a baselined one becomes DELETED.
+                    logger.info("File was deleted during the scan: %s", file_path)
+                else:
+                    logger.warning("Could not read file %s: %s", file_path, error)
+                    errors.append(FileError(path=relative_path, message=str(error)))
             else:
                 records.append(
                     FileRecord(

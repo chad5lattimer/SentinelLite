@@ -134,6 +134,33 @@ def test_scan_directory_ignores_folder_removed_mid_scan(tmp_path, monkeypatch):
     assert scan_directory(tmp_path) == ([], [])
 
 
+def test_scan_directory_leaves_out_file_removed_mid_scan(tmp_path):
+    _write(tmp_path / "gone.txt", b"a")
+    _write(tmp_path / "kept.txt", b"b")
+
+    records, errors = scan_directory(
+        tmp_path, progress_callback=lambda *_: (tmp_path / "gone.txt").unlink(missing_ok=True)
+    )
+
+    assert [record.path for record in records] == ["kept.txt"]
+    assert errors == []
+
+
+def test_scan_directory_reports_file_that_exists_but_is_not_found_when_read(tmp_path, monkeypatch):
+    """Only a file that is really gone may be left out without an error."""
+    _write(tmp_path / "odd.txt", b"a")
+
+    def fake_hash(file_path, **_kwargs):
+        raise FileNotFoundError(2, "No such file or directory", str(file_path))
+
+    monkeypatch.setattr(filesystem, "calculate_sha256", fake_hash)
+
+    records, errors = scan_directory(tmp_path)
+
+    assert records == []
+    assert [error.path for error in errors] == ["odd.txt"]
+
+
 def test_scan_directory_records_error_for_unreadable_file(tmp_path, monkeypatch):
     """Exercises the OSError-during-hashing branch (PROJECT_SPEC.md
     section 7.3 / 8.3) via a monkeypatched hasher rather than a real

@@ -256,6 +256,25 @@ def test_run_scan_missing_directory_raises(tmp_path):
         run_scan(stale_baseline)
 
 
+def test_file_deleted_during_the_scan_is_deleted_not_an_error(tmp_path):
+    """Section 10.2 applies whether a file goes before or during the scan."""
+    _write(tmp_path / "gone.txt", b"a")
+    _write(tmp_path / "kept.txt", b"b")
+    baseline, _errors = create_baseline(tmp_path)
+    _write(tmp_path / "temporary.txt", b"never baselined")
+
+    def delete_files(*_args) -> None:
+        (tmp_path / "gone.txt").unlink(missing_ok=True)
+        (tmp_path / "temporary.txt").unlink(missing_ok=True)
+
+    results = run_scan(baseline, progress_callback=delete_files)
+
+    assert {result.path: result.status for result in results} == {
+        "gone.txt": ScanStatus.DELETED,
+        "kept.txt": ScanStatus.UNCHANGED,
+    }
+
+
 def test_files_in_unlistable_folder_are_errors_not_deleted(tmp_path, monkeypatch):
     """A folder we lose access to tells us nothing about its files."""
     locked = tmp_path / "locked"
