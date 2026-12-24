@@ -14,6 +14,7 @@ storage separation extends naturally to reports).
 
 from __future__ import annotations
 
+import codecs
 import csv
 import json
 
@@ -72,7 +73,7 @@ def test_export_csv_writes_header_and_exact_column_order(tmp_path):
     result = export_csv(_RESULTS, destination, timestamp="2026-09-08T12:15:00+00:00")
 
     assert result == destination
-    with destination.open(newline="", encoding="utf-8") as file:
+    with destination.open(newline="", encoding="utf-8-sig") as file:
         reader = csv.reader(file)
         header = next(reader)
 
@@ -84,7 +85,7 @@ def test_export_csv_contains_correct_paths_and_statuses(tmp_path):
     destination = tmp_path / "export.csv"
     export_csv(_RESULTS, destination, timestamp="2026-09-08T12:15:00+00:00")
 
-    with destination.open(newline="", encoding="utf-8") as file:
+    with destination.open(newline="", encoding="utf-8-sig") as file:
         rows = list(csv.DictReader(file))
 
     by_path = {row["path"]: row for row in rows}
@@ -95,6 +96,19 @@ def test_export_csv_contains_correct_paths_and_statuses(tmp_path):
     assert by_path["new.txt"]["baseline_hash"] == ""  # None -> empty, not "None"
     assert by_path["locked.txt"]["status"] == "ERROR"
     assert all(row["timestamp"] == "2026-09-08T12:15:00+00:00" for row in rows)
+
+
+def test_export_csv_is_marked_as_utf8_so_excel_shows_accented_names(tmp_path):
+    destination = tmp_path / "export.csv"
+    path = "Résumé/日本語.txt"
+    export_csv([ScanResult(path, ScanStatus.NEW, None, "a" * 64, 1)], destination)
+
+    content = destination.read_bytes()
+    assert content.startswith(codecs.BOM_UTF8)
+    assert content.count(codecs.BOM_UTF8) == 1
+    rows = list(csv.DictReader(content.decode("utf-8-sig").splitlines()))
+    assert rows[0]["status"] == "NEW"
+    assert rows[0]["path"] == path
 
 
 def test_export_csv_creates_missing_parent_directory(tmp_path):
@@ -167,7 +181,7 @@ def test_export_empty_results_still_produces_valid_files(tmp_path):
         [], json_destination, scan_id=1, timestamp="2026-09-08T12:15:00+00:00", root_directory="/monitored"
     )
 
-    with csv_destination.open(newline="", encoding="utf-8") as file:
+    with csv_destination.open(newline="", encoding="utf-8-sig") as file:
         rows = list(csv.DictReader(file))
     assert rows == []
 

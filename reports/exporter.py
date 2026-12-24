@@ -57,7 +57,9 @@ def export_csv(results: Iterable[ScanResult], destination: Path, *, timestamp: s
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
 
-    with destination.open("w", newline="", encoding="utf-8") as file:
+    # "utf-8-sig" adds a byte-order mark. Without it, Excel on Windows reads the
+    # file in the system's legacy code page and garbles non-English file names.
+    with destination.open("w", newline="", encoding="utf-8-sig") as file:
         writer = csv.DictWriter(file, fieldnames=CSV_FIELDNAMES)
         writer.writeheader()
         for result in results:

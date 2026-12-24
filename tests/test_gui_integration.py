@@ -355,7 +355,7 @@ def test_export_csv_and_json_write_files_for_last_scan(tmp_path, gui_window, mon
     window._on_export_csv()
     window._on_export_json()
 
-    with csv_destination.open(newline="", encoding="utf-8") as file:
+    with csv_destination.open(newline="", encoding="utf-8-sig") as file:
         rows = list(csv.DictReader(file))
     assert {row["path"] for row in rows} == {"a.txt", "b.txt"}
 

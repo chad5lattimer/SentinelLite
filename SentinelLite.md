@@ -615,6 +615,9 @@ No external database server is required.
 CSV output should contain:
 
 status,path,baseline_hash,current_hash,size,timestamp
+
+Implementation status (2026-12-24 run 3): the file now starts with a UTF-8 byte-order mark, so Excel recognizes the encoding and shows accented and non-Latin file names correctly. Columns and values are unchanged.
+
 15.2 JSON
 JSON output should contain:
 
