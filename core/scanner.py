@@ -232,6 +232,8 @@ def run_scan(
             exists (propagated from ``core.filesystem.scan_directory``).
     """
     root = Path(baseline.root_directory)
+    # Logged first, so a scan that is interrupted still leaves a trace.
+    logger.info("Scan of %s started: %d files in the baseline.", root, baseline.file_count)
     current_records, current_errors = scan_directory(
         root, progress_callback=progress_callback, chunk_size=chunk_size
     )

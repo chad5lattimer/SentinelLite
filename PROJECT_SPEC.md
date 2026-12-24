@@ -430,6 +430,9 @@ CURRENT = NO
 BASELINE = YES
 
 → DELETED
+
+Implementation status (2026-12-24 run 2): this now also covers a file deleted while the scan is running, after its folder was listed but before it was read. Previously such a file was reported as ERROR. A file that was not in the baseline and disappears during the scan, such as a temporary file, is left out of the results.
+
 10.3 Modified File
 Both exist but SHA-256 hashes differ.
 
@@ -612,6 +615,9 @@ No external database server is required.
 CSV output should contain:
 
 status,path,baseline_hash,current_hash,size,timestamp
+
+Implementation status (2026-12-24 run 3): the file now starts with a UTF-8 byte-order mark, so Excel recognizes the encoding and shows accented and non-Latin file names correctly. Columns and values are unchanged.
+
 15.2 JSON
 JSON output should contain:
 
@@ -647,6 +653,8 @@ Export operations
 Do not log sensitive file contents.
 
 Do not log file contents merely for debugging.
+
+Implementation status (2026-12-24 run 4): the start of every scan, manual or scheduled, is now logged with the folder and the number of files in its baseline. Previously only completion was logged, so a scan cut short (for example, by closing the app) left no trace in the log.
 
 17. Security Requirements
 17.1 Hash Integrity

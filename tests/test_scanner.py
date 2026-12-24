@@ -256,6 +256,21 @@ def test_run_scan_missing_directory_raises(tmp_path):
         run_scan(stale_baseline)
 
 
+def test_run_scan_logs_its_start_even_if_it_never_completes(tmp_path, monkeypatch, caplog):
+    (tmp_path / "a.txt").write_bytes(b"a")
+    baseline, _errors = create_baseline(tmp_path)
+
+    def interrupted(*_args, **_kwargs):
+        raise NotADirectoryError("drive disconnected")
+
+    monkeypatch.setattr("core.scanner.scan_directory", interrupted)
+    with caplog.at_level("INFO", logger="core.scanner"), pytest.raises(NotADirectoryError):
+        run_scan(baseline)
+
+    assert f"Scan of {tmp_path} started" in caplog.text
+    assert "complete" not in caplog.text
+
+
 def test_file_deleted_during_the_scan_is_deleted_not_an_error(tmp_path):
     """Section 10.2 applies whether a file goes before or during the scan."""
     _write(tmp_path / "gone.txt", b"a")

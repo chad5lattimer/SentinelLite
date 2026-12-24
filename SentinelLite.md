@@ -654,6 +654,8 @@ Do not log sensitive file contents.
 
 Do not log file contents merely for debugging.
 
+Implementation status (2026-12-24 run 4): the start of every scan, manual or scheduled, is now logged with the folder and the number of files in its baseline. Previously only completion was logged, so a scan cut short (for example, by closing the app) left no trace in the log.
+
 17. Security Requirements
 17.1 Hash Integrity
 SHA-256 must be used consistently.
