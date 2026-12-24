@@ -477,6 +477,9 @@ Monitored Folder
 C:\Users\User\Documents
 
 [ Change Folder ]
+
+Implementation status (2026-12-24 run 5): a path too long for the window is now shortened in the middle, so the name of the folder or file stays visible. Previously its end was cut off. This applies to the monitored folder, the current file during a scan (section 13) and the Scan History window.
+
 Baseline Section
 Display:
 
@@ -867,6 +870,9 @@ Baseline exists
 Baseline Ready
 Scan running
 Scanning...
+
+Implementation status (2026-12-24 run 5): the status bar now shows "Scanning..." (or "Creating Baseline...") while work is in progress. Previously it kept the last result, such as "✓ No Changes Detected", until the new scan finished.
+
 Scan completed, no changes
 ✓ No Changes Detected
 Scan completed, changes found

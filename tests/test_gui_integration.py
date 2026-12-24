@@ -1226,3 +1226,61 @@ def test_tables_follow_the_display_scale(tmp_path, gui_window):
     finally:
         ctk.set_widget_scaling(1)
     assert sizes(tree)[:3] == (row, text, 100)
+
+
+def test_status_does_not_show_the_previous_result_while_scanning(tmp_path, gui_window):
+    """Section 24: a running scan shows "Scanning...", not the last scan's verdict."""
+    (tmp_path / "Monitored").mkdir()
+    window = gui_window
+    window._set_directory(tmp_path / "Monitored")
+
+    window._on_create_baseline()
+    assert window.status_label.cget("text") == "Creating Baseline..."
+    _pump_until(window, lambda: not window._scan_in_progress)
+    assert window.status_label.cget("text") == "Baseline Ready"
+
+    for _ in range(2):
+        window._on_scan_now()
+        assert window.status_label.cget("text") == "Scanning..."
+        _pump_until(window, lambda: not window._scan_in_progress)
+        assert window.status_label.cget("text") == "✓ No Changes Detected"
+
+
+def test_shorten_middle_keeps_as_much_of_both_ends_as_fits():
+    pytest.importorskip("customtkinter")
+    from gui.path_label import shorten_middle
+
+    assert shorten_middle("abcdefghij", lambda text: len(text) <= 10) == "abcdefghij"
+    assert shorten_middle("abcdefghij", lambda text: len(text) <= 6) == "ab…hij"
+    assert shorten_middle("abcdefghij", lambda text: False) == "…"
+
+
+def test_long_paths_keep_their_last_part_visible(tmp_path, gui_window):
+    """The end of a path names the folder or file, so it must not be cut off."""
+    monitored = tmp_path / ("long folder name " * 8).strip() / "Invoices"
+    monitored.mkdir(parents=True)
+    window = gui_window
+    window.geometry("760x640")
+    window._set_directory(monitored)
+    window._progress_section.grid()
+    window._update_progress(0, "long folder name/" * 12 + "report.docx", 0, 12)
+    window.update()
+
+    def shown(label):
+        """The text on screen, checked to fit inside the label."""
+        assert label._label.winfo_reqwidth() <= label.winfo_width()
+        return label._label.cget("text")
+
+    folder = shown(window.directory_value_label)
+    assert "…" in folder and folder.endswith("Invoices")
+    assert window.directory_value_label.cget("text") == str(monitored)
+    detail = shown(window.progress_detail_label)
+    assert "\nCurrent file: long" in detail and detail.endswith("report.docx (12 s)")
+
+    # More of the path appears when the window grows, and less when it shrinks.
+    window.geometry("1000x640")
+    window.update()
+    assert len(shown(window.directory_value_label)) > len(folder)
+    window.geometry("760x640")
+    window.update()
+    assert shown(window.directory_value_label) == folder

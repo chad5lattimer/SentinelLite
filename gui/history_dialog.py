@@ -16,6 +16,7 @@ import customtkinter as ctk
 
 from core.scanner import ScanMetadata, ScanSummary
 from gui.formatting import format_display_time, scan_outcome_text
+from gui.path_label import PathLabel
 from gui.table import ScaledTable
 
 _COLUMNS: tuple[tuple[str, str, int], ...] = (
@@ -53,14 +54,14 @@ class HistoryDialog(ctk.CTkToplevel):
         ctk.CTkLabel(
             self, text="Scan History", font=ctk.CTkFont(size=15, weight="bold")
         ).grid(row=0, column=0, padx=16, pady=(14, 0), sticky="w")
-        self.message_label = ctk.CTkLabel(
+        self.message_label = PathLabel(
             self,
             text=directory if scans else f"No scans have been saved yet for:\n{directory}",
             anchor="w",
             justify="left",
             text_color=("gray40", "gray70"),
         )
-        self.message_label.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="w")
+        self.message_label.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="ew")
 
         self._build_table(scans)
 

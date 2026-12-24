@@ -58,6 +58,7 @@ from gui.formatting import (
     scan_outcome_text,
 )
 from gui.history_dialog import HistoryDialog
+from gui.path_label import PathLabel
 from gui.results_view import ResultsView
 from gui.schedule_dialog import ScheduleDialog
 from reports import exporter
@@ -213,8 +214,8 @@ class MainWindow(ctk.CTk):
             section, text="Monitored Directory", font=ctk.CTkFont(size=15, weight="bold")
         ).grid(row=0, column=0, padx=16, pady=(8, 2), sticky="w")
 
-        self.directory_value_label = ctk.CTkLabel(section, text="No folder selected.", anchor="w")
-        self.directory_value_label.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="w")
+        self.directory_value_label = PathLabel(section, text="No folder selected.", anchor="w")
+        self.directory_value_label.grid(row=1, column=0, padx=16, pady=(0, 8), sticky="ew")
 
         self.change_folder_button = ctk.CTkButton(
             section, text="Change Folder", command=self._on_change_folder
@@ -290,10 +291,10 @@ class MainWindow(ctk.CTk):
         self.progress_bar = ctk.CTkProgressBar(section, mode="indeterminate")
         self.progress_bar.grid(row=1, column=0, padx=16, pady=(0, 4), sticky="ew")
 
-        self.progress_detail_label = ctk.CTkLabel(
+        self.progress_detail_label = PathLabel(
             section, text="", anchor="w", justify="left", text_color=("gray40", "gray70")
         )
-        self.progress_detail_label.grid(row=2, column=0, padx=16, pady=(0, 12), sticky="w")
+        self.progress_detail_label.grid(row=2, column=0, padx=16, pady=(0, 12), sticky="ew")
 
         section.grid_remove()  # hidden until a scan/baseline creation starts
 
@@ -674,6 +675,8 @@ class MainWindow(ctk.CTk):
         self._scan_in_progress = True
         self._set_controls_enabled(False)
         self.progress_label.configure(text=label)
+        # Otherwise the previous scan's verdict would stand while this one runs.
+        self.status_label.configure(text=label)
         self.progress_detail_label.configure(text="")
         self._set_progress_mode("determinate" if expected_files else "indeterminate")
         self._progress_section.grid()
