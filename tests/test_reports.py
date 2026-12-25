@@ -17,6 +17,9 @@ from __future__ import annotations
 import codecs
 import csv
 import json
+from pathlib import Path
+
+import pytest
 
 from core.models import ScanStatus
 from core.scanner import ScanResult
@@ -188,3 +191,64 @@ def test_export_empty_results_still_produces_valid_files(tmp_path):
     payload = json.loads(json_destination.read_text(encoding="utf-8"))
     assert payload["summary"] == {"modified": 0, "new": 0, "deleted": 0, "unchanged": 0, "errors": 0}
     assert payload["results"] == []
+
+
+def _export(file_type: str, results, destination: Path) -> None:
+    if file_type == "csv":
+        export_csv(results, destination, timestamp="t")
+    else:
+        export_json(results, destination, scan_id=1, timestamp="t", root_directory="r")
+
+
+class _FullDisk:
+    """File wrapper that writes a little, then fails like a full disk."""
+
+    def __init__(self, file) -> None:
+        self._file = file
+        self._writes = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc_info) -> None:
+        self._file.close()
+
+    def write(self, text: str) -> int:
+        self._writes += 1
+        if self._writes > 2:
+            raise OSError(28, "No space left on device")
+        return self._file.write(text)
+
+
+@pytest.mark.parametrize("file_type", ["csv", "json"])
+@pytest.mark.parametrize("earlier_report", [None, "earlier report"])
+def test_failed_export_leaves_no_partial_file_and_keeps_earlier_report(
+    tmp_path, monkeypatch, file_type, earlier_report
+):
+    destination = tmp_path / f"scan.{file_type}"
+    if earlier_report is not None:
+        destination.write_text(earlier_report, encoding="utf-8")
+    results = [ScanResult(path=f"{n}.txt", status=ScanStatus.NEW, current_hash="a") for n in range(5)]
+
+    real_open = Path.open
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", lambda self, *args, **kwargs: _FullDisk(real_open(self, *args, **kwargs)))
+        with pytest.raises(OSError, match="No space left"):
+            _export(file_type, results, destination)
+
+    if earlier_report is None:
+        assert list(tmp_path.iterdir()) == []
+    else:
+        assert list(tmp_path.iterdir()) == [destination]
+        assert destination.read_text(encoding="utf-8") == earlier_report
+
+
+@pytest.mark.parametrize("file_type", ["csv", "json"])
+def test_export_replaces_earlier_report_and_leaves_nothing_else(tmp_path, file_type):
+    destination = tmp_path / f"scan.{file_type}"
+    destination.write_text("earlier report", encoding="utf-8")
+
+    _export(file_type, [ScanResult(path="a.txt", status=ScanStatus.NEW)], destination)
+
+    assert "a.txt" in destination.read_text(encoding="utf-8")
+    assert list(tmp_path.iterdir()) == [destination]

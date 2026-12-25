@@ -637,6 +637,9 @@ JSON output should contain:
     },
     "results": []
 }
+
+Implementation status (2026-12-25 run 2): an export that fails partway (for example, because the disk is full) no longer leaves an incomplete CSV or JSON file behind, and an earlier report with the same name is kept. This also covers the reports written by scheduled scans.
+
 16. Logging
 Application logs should be written locally.
 

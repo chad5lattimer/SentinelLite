@@ -19,8 +19,11 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import os
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator, TextIO
 
 from core.scanner import ScanResult, ScanSummary
 
@@ -46,6 +49,29 @@ def default_export_filename(scan_id: int | None, timestamp: str, extension: str)
     return f"sentinellite_scan_{label}_{safe_timestamp}.{extension}"
 
 
+@contextmanager
+def _complete_file_or_none(destination: Path, *, encoding: str, newline: str | None = None) -> Iterator[TextIO]:
+    """Open a file that only appears at ``destination`` once fully written.
+
+    The text goes to a temporary file in the same folder, which then takes the
+    destination's place. A failed export (e.g. a full disk) thus never leaves a
+    partial report behind or damages an earlier one with the same name.
+    """
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f"sentinellite_{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary.open("x", encoding=encoding, newline=newline) as file:
+            yield file
+        os.replace(temporary, destination)
+    except BaseException:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            # Must not hide the reason the export itself failed.
+            logger.warning("Could not remove the incomplete export file %s", temporary, exc_info=True)
+        raise
+
+
 def export_csv(results: Iterable[ScanResult], destination: Path, *, timestamp: str = "") -> Path:
     """Write ``results`` to ``destination`` as CSV.
 
@@ -57,11 +83,10 @@ def export_csv(results: Iterable[ScanResult], destination: Path, *, timestamp: s
         ``destination``, for convenience when chaining into a status message.
     """
     destination = Path(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
 
     # "utf-8-sig" adds a byte-order mark. Without it, Excel on Windows reads the
     # file in the system's legacy code page and garbles non-English file names.
-    with destination.open("w", newline="", encoding="utf-8-sig") as file:
+    with _complete_file_or_none(destination, encoding="utf-8-sig", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=CSV_FIELDNAMES)
         writer.writeheader()
         for result in results:
@@ -136,8 +161,7 @@ def export_json(
     }
 
     destination = Path(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("w", encoding="utf-8") as file:
+    with _complete_file_or_none(destination, encoding="utf-8") as file:
         json.dump(payload, file, indent=2)
 
     logger.info("Exported scan results to JSON: %s", destination)
