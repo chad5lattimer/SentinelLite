@@ -194,6 +194,28 @@ def test_run_scheduled_scan_continues_after_missing_folder(tmp_path):
     assert outcomes[1].summary.unchanged == 1
 
 
+def test_run_scheduled_scan_writes_report_when_the_scan_cannot_be_saved(tmp_path):
+    root = tmp_path / "watched"
+    root.mkdir()
+    (root / "A.txt").write_text("a")
+    db_path = tmp_path / "db.sqlite"
+    _baseline(db_path, root)
+    (root / "A.txt").write_text("changed")
+    with connect(db_path) as connection, connection:
+        connection.execute(
+            "CREATE TRIGGER refuse BEFORE INSERT ON scans BEGIN SELECT RAISE(ABORT, 'disk is full'); END"
+        )
+
+    (outcome,) = run_scheduled_scan(db_path, tmp_path / "exports")
+
+    assert "disk is full" in outcome.error
+    assert outcome.scan_id is None
+    assert outcome.summary.modified == 1
+    payload = json.loads(outcome.report_path.read_text(encoding="utf-8"))
+    assert payload["scan_id"] is None
+    assert payload["summary"]["modified"] == 1
+
+
 def test_list_baseline_directories_is_distinct(tmp_path):
     db_path = tmp_path / "db.sqlite"
     root = tmp_path / "r"

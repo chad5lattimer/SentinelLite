@@ -714,6 +714,7 @@ Implementation status (2026-12-22 run 5): at startup, a database that is locked 
 
 Implementation status (2026-12-23 run 3): if the data folder or log file cannot be written at startup, the app now says so in plain language instead of failing with a Python traceback. A scheduled scan in that situation exits with an error code and shows no window.
 
+Implementation status (2026-12-25): if a finished scan cannot be saved to the scan history (for example, because the disk is full), its results are now still shown and can be exported, with a message saying they were not saved. Previously they were discarded, including any changes found. A scheduled scan in that situation still writes its JSON report and exits with an error code. In both cases the JSON "scan_id" is null.
 19. Testing Requirements
 Use pytest.
 

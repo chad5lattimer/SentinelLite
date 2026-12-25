@@ -37,7 +37,7 @@ from core.baseline import find_baseline_for_directory
 from core.scanner import ScanSummary, run_scan, save_scan
 from reports.exporter import default_export_filename, export_json
 from storage import repository
-from storage.database import connect
+from storage.database import STORAGE_ERRORS, connect
 
 logger = logging.getLogger(__name__)
 
@@ -257,7 +257,8 @@ def run_scheduled_scan(db_path: Path, exports_dir: Path) -> list[ScheduledScanOu
     """Scan every baselined folder against its latest baseline (headless).
 
     A failure on one folder (e.g. it was deleted) is logged and recorded
-    in its outcome; remaining folders are still scanned.
+    in its outcome; remaining folders are still scanned. If only saving a
+    scan fails, its report is still written and the outcome has both.
     """
     outcomes: list[ScheduledScanOutcome] = []
     with connect(db_path) as connection:
@@ -272,10 +273,17 @@ def run_scheduled_scan(db_path: Path, exports_dir: Path) -> list[ScheduledScanOu
                 started_at = datetime.now(timezone.utc).isoformat()
                 results = run_scan(baseline)
                 completed_at = datetime.now(timezone.utc).isoformat()
-                scan_id = save_scan(
-                    connection, baseline.baseline_id, started_at, results, completed_at=completed_at
-                )
-                connection.commit()
+                scan_id: int | None = None
+                problem: str | None = None
+                try:
+                    scan_id = save_scan(
+                        connection, baseline.baseline_id, started_at, results, completed_at=completed_at
+                    )
+                    connection.commit()
+                except STORAGE_ERRORS as error:
+                    # The report below is then the only record of what was found.
+                    logger.exception("Results of the scheduled scan of %s could not be saved.", root)
+                    problem = f"results could not be saved to the scan history: {error}"
                 report = export_json(
                     results,
                     Path(exports_dir) / default_export_filename(scan_id, completed_at, "json"),
@@ -283,7 +291,7 @@ def run_scheduled_scan(db_path: Path, exports_dir: Path) -> list[ScheduledScanOu
                     timestamp=completed_at,
                     root_directory=root,
                 )
-                outcomes.append(ScheduledScanOutcome(root, scan_id, ScanSummary.from_results(results), report))
+                outcomes.append(ScheduledScanOutcome(root, scan_id, ScanSummary.from_results(results), report, problem))
             except Exception as error:  # noqa: BLE001 - one bad folder must not stop the rest
                 logger.exception("Scheduled scan of %s failed.", root)
                 outcomes.append(ScheduledScanOutcome(root, None, None, None, str(error)))

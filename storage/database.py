@@ -47,6 +47,14 @@ class DatabaseUnavailableError(Exception):
     """
 
 
+#: Everything that can go wrong when opening the database or writing to it.
+STORAGE_ERRORS: tuple[type[Exception], ...] = (
+    sqlite3.Error,
+    DatabaseCorruptedError,
+    DatabaseUnavailableError,
+)
+
+
 _SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS baselines (

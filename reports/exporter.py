@@ -33,15 +33,17 @@ __all__ = ["CSV_FIELDNAMES", "default_export_filename", "export_csv", "export_js
 CSV_FIELDNAMES: tuple[str, ...] = ("status", "path", "baseline_hash", "current_hash", "size", "timestamp")
 
 
-def default_export_filename(scan_id: int, timestamp: str, extension: str) -> str:
+def default_export_filename(scan_id: int | None, timestamp: str, extension: str) -> str:
     """Return a filesystem-safe default filename for a scan export.
 
     e.g. ``sentinellite_scan_12_2026-09-08T121500Z.csv``. ``timestamp`` is
     expected to be an ISO-8601 string; characters that are awkward or
-    invalid in Windows filenames (``:``) are stripped.
+    invalid in Windows filenames (``:``) are stripped. ``scan_id`` is None for
+    a scan that could not be saved to the scan history.
     """
     safe_timestamp = timestamp.replace("+00:00", "Z").replace(":", "")
-    return f"sentinellite_scan_{scan_id}_{safe_timestamp}.{extension}"
+    label = "unsaved" if scan_id is None else scan_id
+    return f"sentinellite_scan_{label}_{safe_timestamp}.{extension}"
 
 
 def export_csv(results: Iterable[ScanResult], destination: Path, *, timestamp: str = "") -> Path:
@@ -82,7 +84,7 @@ def export_json(
     results: Iterable[ScanResult],
     destination: Path,
     *,
-    scan_id: int,
+    scan_id: int | None,
     timestamp: str,
     root_directory: str,
 ) -> Path:
@@ -100,6 +102,8 @@ def export_json(
             },
             "results": []
         }
+
+    ``scan_id`` is null for a scan that could not be saved to the scan history.
 
     Returns:
         ``destination``, for convenience when chaining into a status message.

@@ -1284,3 +1284,47 @@ def test_long_paths_keep_their_last_part_visible(tmp_path, gui_window):
     window.geometry("760x640")
     window.update()
     assert shown(window.directory_value_label) == folder
+
+
+def test_scan_that_cannot_be_saved_still_shows_and_exports_its_results(tmp_path, gui_window, monkeypatch):
+    import json
+    import sqlite3
+
+    from core.scanner import list_scans
+    from gui import dialogs, main_window
+
+    monitored = tmp_path / "Monitored"
+    monitored.mkdir()
+    (monitored / "a.txt").write_text("before")
+    window = gui_window
+    window._set_directory(monitored)
+    window._on_create_baseline()
+    _pump_until(window, lambda: not window._scan_in_progress)
+    (monitored / "a.txt").write_text("after")
+
+    def disk_full(*_args, **_kwargs):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    errors = []
+    monkeypatch.setattr(main_window, "save_scan", disk_full)
+    monkeypatch.setattr(dialogs, "show_error", lambda _parent, title, _message: errors.append(title))
+    window._on_scan_now()
+    _pump_until(window, lambda: not window._scan_in_progress)
+
+    assert errors == ["Scan Results Not Saved"]
+    assert window.status_label.cget("text") == "⚠ Changes Detected"
+    assert [result.status for result in window.results_view._results] == [ScanStatus.MODIFIED]
+    assert list_scans(window._connection) == []
+
+    suggested = []
+
+    def choose(*_args, initial_file, **_kwargs):
+        suggested.append(initial_file)
+        return str(tmp_path / "report.json")
+
+    monkeypatch.setattr(dialogs, "choose_export_destination", choose)
+    window._on_export_json()
+    assert suggested[0].startswith("sentinellite_scan_unsaved_")
+    payload = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert payload["scan_id"] is None
+    assert payload["summary"]["modified"] == 1

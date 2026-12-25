@@ -62,8 +62,8 @@ from gui.path_label import PathLabel
 from gui.results_view import ResultsView
 from gui.schedule_dialog import ScheduleDialog
 from reports import exporter
+from storage.database import STORAGE_ERRORS, get_connection
 from storage.database import connect as connect_db
-from storage.database import get_connection
 
 logger = logging.getLogger(__name__)
 
@@ -489,24 +489,32 @@ class MainWindow(ctk.CTk):
             expected_files=self._baseline.file_count,
         )
 
-    def _run_scan_worker(self, progress_callback) -> tuple[list[ScanResult], str, int]:
+    def _run_scan_worker(
+        self, progress_callback
+    ) -> tuple[list[ScanResult], str, int | None, Exception | None]:
         started_at = datetime.now(timezone.utc).isoformat()
         results = run_scan(self._baseline, progress_callback=progress_callback)
         completed_at = datetime.now(timezone.utc).isoformat()
         # Runs on a background thread -- open a connection scoped to this
         # call rather than sharing self._connection (see class docstring).
-        with connect_db(self._db_path) as worker_connection:
-            scan_id = save_scan(
-                worker_connection,
-                baseline_id=self._baseline.baseline_id,
-                started_at=started_at,
-                results=results,
-                completed_at=completed_at,
-            )
-        return results, completed_at, scan_id
+        try:
+            with connect_db(self._db_path) as worker_connection:
+                scan_id = save_scan(
+                    worker_connection,
+                    baseline_id=self._baseline.baseline_id,
+                    started_at=started_at,
+                    results=results,
+                    completed_at=completed_at,
+                )
+        except STORAGE_ERRORS as error:
+            # The scan itself worked: what it found must still reach the user.
+            return results, completed_at, None, error
+        return results, completed_at, scan_id, None
 
-    def _on_scan_complete(self, outcome: tuple[list[ScanResult], str, int]) -> None:
-        results, completed_at, scan_id = outcome
+    def _on_scan_complete(
+        self, outcome: tuple[list[ScanResult], str, int | None, Exception | None]
+    ) -> None:
+        results, completed_at, scan_id, save_error = outcome
         summary = ScanSummary.from_results(results)
         self.results_view.set_results(results, timestamp=format_display_time(completed_at))
         self._show_last_scan(completed_at, summary)
@@ -518,6 +526,22 @@ class MainWindow(ctk.CTk):
         self._last_scan_timestamp = completed_at
 
         self.status_label.configure(text=scan_outcome_text(summary))
+
+        if save_error is not None:
+            logger.error(
+                "Scan results for %s could not be saved.", self._directory, exc_info=save_error
+            )
+            dialogs.show_error(
+                self,
+                "Scan Results Not Saved",
+                (
+                    "The scan finished, but its results could not be saved to the scan history. "
+                    "The disk may be full, or another program may be using the database.\n\n"
+                    "The results are shown in the main window. To keep them, export them before "
+                    "you scan again, change folders or close SentinelLite.\n\n"
+                    "Check the application log for details."
+                ),
+            )
 
     def _on_scan_error(self, error: Exception) -> None:
         directory = self._baseline.root_directory if self._baseline else "the monitored directory"
@@ -604,7 +628,8 @@ class MainWindow(ctk.CTk):
     def _export_results(self, file_type: str) -> None:
         # Buttons are disabled with no results (gui/results_view.py), but
         # guard here too since callbacks can be invoked directly in tests.
-        if self._last_scan_id is None or not self._last_scan_results:
+        # The scan id may be None: a scan that could not be saved can be exported.
+        if not self._last_scan_results:
             return
 
         # Taken before the save dialog opens: a running scan or baseline can
